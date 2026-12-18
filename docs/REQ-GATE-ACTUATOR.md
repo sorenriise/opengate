@@ -1,8 +1,8 @@
-# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.2)
+# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.3)
 
 ## 1\. Purpose & Architectural Role
 
-This document specifies the requirements for a **Gate Actuator Node** within the HOA Gate Access Architecture that triggers the gate via a **310 MHz OOK (On-Off Keying) RF transmission** rather than a hardwired relay contact.
+This document specifies the requirements for a **Gate Actuator Node** within the HOA Gate Access Architecture that triggers the gate via a **310 MHz OOK (On-Off Keying) RF transmission** rather than a hardwired relay contact. The v1 target is an ESP32-C3 Super Mini.
 
 Per the guiding architecture, this node is a **command consumer**:
 
@@ -15,8 +15,8 @@ Per the guiding architecture, this node is a **command consumer**:
 
 * **310 MHz OOK RF Transmitter:** Connected to **1 dedicated GPIO** (DATA input of the transmitter module).  
 * **Configuration & Persistence:**  
-  * Configurable **8-bit key** (e.g., 8-bit binary/hex value or bit array, configurable via build/NVS/config file).  
-  * Configurable TX GPIO pin, repeat count (default `5`), inter-transmission gap (default `40000 µs`), preamble timings, and bit timings.  
+  * Configurable **8-bit key** (entered through the web UI, persisted in NVS, and treated as a secret).  
+  * Configurable TX GPIO pin, repeat count (default `5`), inter-transmission gap (default `40000 µs`), preamble timings, bit order and bit timings. Use the shared configuration UI and field names in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §3.2 and [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §4. No live gate-open control in the web UI; invalid/uninitialized settings inhibit RF.  
 * **Watchdog & Non-Blocking Execution:**  
   * Must use non-blocking state-machine scheduling and hardware watchdog protection so MQTT keepalives, reconnects, and status reporting never stall during transmission sequences.
 
@@ -79,7 +79,7 @@ Process commands serially with respect to local readiness and the consumed-ID st
 5. If already transmitting, reject as `busy` without queueing. Otherwise verify the connection, valid clock and expiration again immediately before starting RF. If no longer ready, do not transmit; report the appropriate rejection. On success, publish the transmitting state and initiate one configured RF sequence. Expiration is an admission deadline; once a sequence begins it need not be truncated solely because the deadline passes.
 6. On completion set the output LOW and publish completed result. On observed Wi-Fi/MQTT disconnect or hardware fault during transmission, abort the sequence, force the output LOW as soon as the failure is detected, and never resume it. Report aborted/fault when able. Physical movement may already have been requested; the Actuator does not infer whether the gate actually opened.
 
-**Consumed-ID store:** Store entries in nonvolatile storage keyed by `cmd_id` within the configured area, with their original `expires_at`. Retain each record until at least `expires_at + 60000` ms (60-second grace under the v1 NTP assumption), pruning expired/grace-complete records only with a valid clock. The default bounded capacity is 256 unpruned entries; do not evict a younger record to make room. Recover the store before accepting any commands on reboot; if it cannot be reliably recovered, remain unable to transmit and report a fault until repaired/re-provisioned. An initially unprovisioned, otherwise healthy device starts with an empty store. This provides at-most-once admission of a given request within its validity window across normal reconnects and restarts. A power failure after persisting an ID but before completing RF may lose or partially execute that command; prefer no automatic retry over duplicate physical actuation. No exactly-once gate-movement guarantee is claimed.
+**Consumed-ID store:** Store entries in nonvolatile storage keyed by `cmd_id` within the configured area, with their original `expires_at`. Retain each record until at least `expires_at + 60000` ms (60-second grace under the v1 NTP assumption), pruning expired/grace-complete records only with a valid clock. The default bounded capacity is 256 unpruned entries; do not evict a younger record to make room. Recover the store before accepting any commands on reboot; if it cannot be reliably recovered, remain unable to transmit and report a fault until the store is repaired by a documented maintenance procedure. Ordinary re-provisioning must not erase the store or bypass the fault. An initially unprovisioned, otherwise healthy device starts with an empty store. This provides at-most-once admission of a given request within its validity window across normal reconnects and restarts. A power failure after persisting an ID but before completing RF may lose or partially execute that command; prefer no automatic retry over duplicate physical actuation. No exactly-once gate-movement guarantee is claimed.
 
 ### 4.4. State and outcome topics
 

@@ -1,10 +1,12 @@
-# HOA Gate Access Architecture (v1.7)
+# HOA Gate Access Architecture (v1.8)
 
 ## 1\. Purpose & Scope
 
 This document defines the pure, broker-centric architecture for an HOA gate access system. It establishes the communication contracts, node roles, decoupling rules, and failure behavior so a coding agent can implement individual modules independently from companion requirement specs.
 
 All node types listed below represent **example modular roles** in the architecture—new inputs, processors/validators, actuators, and observers can be added or removed without modifying existing nodes. Nodes may be deployed physically on microcontrollers (such as ESP32s) or as virtual/software nodes running on a host (such as a Raspberry Pi).
+
+The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md): Raspberry Pi 5 hosts the MQTT broker, Validator and stub Code Manager as independent services; ESP32-C3 Super Mini boards host the Keypad and Actuator. Future Code Manager hardware is Heltec ESP32-S3 with SX1262. Platform flexibility below describes the architecture, not additional v1 implementation targets. V1 has one physical Actuator, one decision-producing Validator, and one Code Manager per gate area.
 
 ---
 
@@ -26,7 +28,7 @@ All node types listed below represent **example modular roles** in the architect
 
 ## 3\. Core Design Principles
 
-* **Single-function decoupling:** Every node performs one role and interacts exclusively through MQTT topics—no peer-to-peer calls, direct RPC, or cross-node awareness.  
+* **Single-function decoupling:** Every node performs one operational role and interacts with other nodes exclusively through MQTT topics—no peer-to-peer calls, direct RPC, or cross-node awareness. Local configuration and diagnostics are administrative interfaces, not inter-node communication or additional gate command interfaces.  
 * **Runtime flexibility (ESP32 or virtual Pi node):** Any processor, validator, management, or observer role can be implemented as an ESP32 node or a virtual node/container/service on the Raspberry Pi as long as it honors the MQTT topic and payload contracts.  
 * **Thin producers, modular policy/validation:** Input nodes report *what was observed*; validation and credential management live in dedicated nodes or services rather than being hardcoded into input or actuator firmware.  
 * **Credential synchronization boundary:** The Code Manager is the authority for the desired credential table for its area. It is solely responsible for obtaining upstream changes (future remote index of partial SHA values and changed-block downloads), publishing complete replacement blocks, and reconciling validator inventories. The validator is a consumer of provisions, not a replica of the remote source: it validates against its locally installed, independently updated blocks and publishes an inventory of their actual hashes. It does not wait on an upstream index or a whole-table snapshot. Remote retrieval, index encoding, and LoRa transport are out of scope for v1.  
@@ -92,8 +94,11 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 * **Credential-topic ACLs:** Only the configured manager may publish credential blocks for its area. Each authenticated validator may publish only to its own `auth/codes/inventory/<validator_id>` topic, and managers may subscribe only to inventories for their authorized areas. Credential blocks are readable only by authorized validators and inventory reports only by the authorized manager (plus explicitly authorized administrative diagnostics if required). Do not archive credential block contents or inventory digests into ordinary audit logs.  
 * **Replay & stale-command protection:** Open commands are transient (QoS 1, non-retained; no offline command queue). They expire within 5 seconds of their original logical request time. Persist consumed command IDs before a physical action so redelivery or reboot cannot repeat a command during its validity window. Use the normative validation, retention, restart, busy and failure rules in Actuator §4. This is operational duplicate/freshness protection under the trusted-node and synchronized-clock assumptions, not security against forged commands or deliberate replay with new IDs or timestamps.  
 * **Non-blocking & resilient operation:** ESP32 nodes must handle Wi-Fi/MQTT reconnects non-blockingly without stalling local watchdogs; virtual Pi nodes must handle broker restarts cleanly, re-subscribe automatically, and sync retained state.  
+* **Configuration:** All ESP32 nodes share a local provisioning web UI (protected SoftAP at first boot/recovery and mDNS address in station mode), while Pi services use local configuration files. See [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) and [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) for the configuration contract. This does not change the trusted-node model for MQTT actuator commands.  
 * **Example Companion Requirement Docs:**  
-  * `REQ-ESP32-COMMON.md` *(shared platform and NTP requirements for ESP32 nodes)*  
+  * `REQ-ESP32-COMMON.md` *(shared platform, web provisioning and NTP requirements for ESP32 nodes)*  
+  * `REQ-NODE-CONFIGURATION.md` *(common settings, role fields and Pi file configuration)*  
+  * `IMPLEMENTATION-PLAN.md` *(v1 hardware targets, toolchain baseline, sequenced implementation and acceptance gates)*  
   * `REQ-KEYCODE-VALIDATOR.md` *(example intermediate validator: ESP32 or Pi virtual node)*  
   * `REQ-CODE-MANAGER.md` *(example credential/code updater: ESP32 or Pi virtual node)*  
   * `REQ-GATE-ACTUATOR.md` *(relay pulse, deduplication, fail-safe rules)*  

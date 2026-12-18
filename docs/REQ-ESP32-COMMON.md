@@ -1,8 +1,8 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.1)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.2)
 
 ## 1\. Purpose & Scope
 
-This document defines the shared platform, networking, provisioning, time-sync, and update requirements that apply to **all ESP32 nodes** in the HOA Gate Access Architecture (such as the Keypad ESP32, RF Gate Actuator ESP32, and any ESP32-hosted validator or sensor node).
+This document defines the shared platform, networking, provisioning, time-sync, and update requirements that apply to **all ESP32 nodes** in the HOA Gate Access Architecture (the v1 ESP32-C3 Super Mini Keypad and RF Gate Actuator, and future ESP32 nodes including the Heltec ESP32-S3/SX1262 Code Manager).
 
 Per the guiding architecture, these rules are non-blocking and resilient to temporary connectivity failures on a single subnet. A v1 target deployment assumes Internet and NTP access.
 
@@ -23,34 +23,50 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 
 ## 3\. mDNS Registration
 
-* **Service Identity:** Every ESP32 node must register an **mDNS hostname** defined in its node configuration (e.g., `<mdns_name>.local`).  
+* **Service Identity:** Every configured ESP32 node must register its configured, unique **mDNS hostname** (`<mdns_name>.local`) on the system LAN and serve the same configuration web UI at `http://<mdns_name>.local/` (and at its current station IP address).  
 * **Lifecycle:** Re-announce or re-register mDNS after Wi-Fi reconnects or configuration updates.
 
 ---
 
-## 4\. Initial Provisioning & Captive Portal
+## 4\. Provisioning and Local Web UI
 
-* **First-Boot / Unconfigured Mode:** When no valid configuration exists in non-volatile storage (or when explicitly triggered into provisioning mode), the ESP32 must bring up a **Wi-Fi SoftAP** with a **DHCP server**.  
-* **Configuration Web UI:** Serve a simple HTTP configuration page at **`http://192.168.1.1:80`** allowing an administrator to enter and save:  
-  * List of valid Wi-Fi SSIDs and passwords  
-  * Node mDNS name  
-  * List of MQTT broker IP addresses (and port, if applicable)  
-  * OTA update password  
-  * Node-specific settings as needed  
-* **Commit & Reboot:** Persist the configuration atomically and reboot into normal station/MQTT operation.
+The local configuration interface is common to all ESP32 firmware, with role-specific fields supplied by each node. It is an administrative interface, not a gate-open API or an alternative transport between nodes. The complete field contract is in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md).
+
+### 4.1. First boot and recovery
+
+* If there is no valid committed configuration, start a password-protected SoftAP named `OpenGate-<device-suffix>`, where the suffix is stable and unique among installed devices. Serve DHCP on `192.168.1.0/24` and HTTP on the fixed address **`http://192.168.1.1/`** (port 80). Direct navigation must work; automatic captive-portal redirection is optional.
+* Generate a unique per-device setup AP password (at least 16 random printable alphanumeric characters); persist it independently of the operating configuration. Expose it only through a physically accessible USB/serial setup/recovery procedure, not over MQTT, HTTP diagnostics or ordinary logs. Setup is authorized by possession of this AP password; no shared factory password or open AP.
+* While uninitialized or explicitly in setup/recovery, disable operational event/command processing and OTA; the actuator's RF output must remain LOW. The web UI must remain usable without Internet, NTP, or a broker. Wi-Fi scans must work while the setup AP serves the UI; use asynchronous scanning with AP/station capability as needed, without blocking the HTTP server or watchdog.
+* Save and reboot into station mode as prescribed in §4.3. Once configured, normally disable the setup AP and serve the same UI on the station IP/mDNS name per §3. All three tabs remain available in normal operation.
+* A configured unit that cannot obtain a station IP from any candidate for 120 consecutive seconds after boot or loss of association must enter the protected recovery AP mode, preserving the last committed configuration. Reattempt station connection with backoff while offering recovery; after a station IP is successfully obtained, stop the AP before enabling operational MQTT traffic and return to normal operation. If the candidate LAN overlaps the setup subnet, do not attempt to serve/route normal LAN traffic across conflicting AP and station subnets; stop the AP before enabling station services. Broker unavailability or NTP failure alone does not start a recovery AP. Support a documented USB/serial command to force setup even if Wi-Fi is available; forced setup remains in effect until an explicit save/reboot or exit/reboot. A physical USB/serial recovery command may reset administrative credentials if necessary; it must not clear actuator consumed IDs or credential stores.
+* A provisioned recovery UI continues to require the configured web administrator password. The first-boot UI is reachable only on the protected setup AP; setting a web administrator password is mandatory before committing the first configuration.
+
+### 4.2. Web interface
+
+Serve local HTML/CSS/JavaScript from firmware; do not depend on a CDN or external service. The page must be usable in a normal phone or desktop browser. Provide at least these three tabs in this order:
+
+1. **Overview (default):** role, firmware version, device/node ID, area, configured state, uptime, station/AP mode, IP address, SSID and RSSI when connected, active broker endpoint and connection state, clock synchronization and operational readiness/fault information. Include role-specific counters and health (keypad entries/accepted/rejected/timeouts; actuator transmissions/rejections/aborts and local RF readiness); do not display submitted access codes, RF key, passwords or credential block data. A connection indicator is not proof that the node is ready to operate or that a gate moved.
+2. **Wi-Fi Scan:** on-request scan showing SSID, BSSID, RSSI in dBm and security type, strongest RSSI first; distinguish multiple APs for one SSID. Allow selecting an SSID to populate a candidate in Configuration, and permit manual entry for hidden or currently unavailable SSIDs. A scan or selection never applies configuration. Report scanning, empty results and errors without restarting the device. In station mode, scan without deliberately disconnecting; defer or reject scans if they would disrupt an active RF sequence or keypad feedback transaction. If connectivity nonetheless drops, apply existing node disconnect rules.
+3. **Configuration:** simple text/number/password inputs and repeatable Wi-Fi/broker candidate rows; common fields plus every role-specific configurable setting. Display current non-secret values (or defaults for an uninitialized unit), mask secrets without returning their stored values to the browser, allow deliberate replacement/clearing only when valid, and provide explicit **Save and reboot** and discard controls. Show field-specific validation errors and confirm before a reboot; changing Wi-Fi credentials or mDNS may change the URL. Fixed protocol invariants are not runtime configuration knobs.
+
+The configured UI (including overview and scans) requires a web administrator password, distinct from the OTA password and broker credentials. For v1, HTTP on the private system LAN and protected setup AP is acceptable; do not expose or forward the web server to public/guest networks. HTTP credentials and settings are not end-to-end encrypted; the trusted-network assumption remains a deployment prerequisite. Require authentication and a server-validated anti-CSRF token for state-changing requests (including first-boot save), prohibit wildcard CORS, do not mutate state in GET requests, do not echo secrets in responses/URLs, and reject oversized or invalid request bodies. Protect the setup/recovery AP with its unique password; do not route traffic between it and the LAN.
+
+### 4.3. Commit & reboot
+
+Validate the entire candidate configuration on the device before saving (browser validation alone is insufficient). Persist a versioned configuration atomically in nonvolatile storage, leaving an intact old or new configuration after interrupted writes. Invalid submissions leave the current configuration and operation unchanged. A successfully committed change applies only after reboot; acknowledge the save before rebooting and return a clear reconnection instruction. Quiesce operational processing before reboot; use the node-specific disconnect/abort behavior, including forcing RF LOW and never resuming a command. Ordinary configuration changes must not erase durable replay protection or credential state. Keep actuator consumed IDs scoped to the configured area and retained until their normal pruning deadline even if the area changes and later changes back. Never carry pending keypad feedback or outgoing commands across reboot. If a new configuration cannot connect, use the recovery path in §4.1.
 
 ---
 
 ## 5\. Over-the-Air (OTA) Updates
 
-* **Authentication Required:** Every ESP32 node must enable **OTA firmware updates** protected by the **password set during initial configuration** (and updatable via re-provisioning).  
-* **Safety:** Reject unauthenticated OTA attempts and preserve non-blocking operation / watchdog health during transfers.
+* **Authentication Required:** Every ESP32 node must enable **OTA firmware updates** in normal station operation protected by the **password set during initial configuration** (and updatable through the Configuration tab).  
+* **Safety:** Reject unauthenticated OTA attempts and preserve non-blocking operation / watchdog health during transfers. Do not begin an update during an active RF sequence; inhibit new operational submissions/commands while installing firmware and retain durable state across the update. An OTA restart must never resume a pending command.
 
 ---
 
 ## 6\. Time Synchronization (NTP)
 
-* **v1 deployment assumption:** Internet access and a reachable NTP server are available. ESP32 nodes synchronize their wall clocks via NTP, non-blockingly, before publishing time-dependent MQTT messages or processing time-dependent authorization commands. The Raspberry Pi and other software nodes likewise have NTP-synchronized clocks.
+* **v1 deployment assumption:** Internet access and a reachable NTP server are available. ESP32 nodes synchronize their wall clocks via the configured NTP server(s), non-blockingly, before publishing time-dependent MQTT messages or processing time-dependent authorization commands. The Raspberry Pi and other software nodes likewise have NTP-synchronized clocks.
 * **Timestamping:** All MQTT wall-clock timestamps are JSON integers representing UTC Unix epoch milliseconds, including `timestamp`, `issued_at`, and `expires_at`. Uptime or monotonic values must not be substituted for an absolute wall-clock timestamp.
 * **Local timing:** Use a monotonic clock for keypad timeouts, feedback animation, Wi-Fi/MQTT backoff, and watchdog-related scheduling; RF waveform scheduling uses microsecond resolution.
 * **Future scope:** Offline deployments will receive time updates over LoRa. The transport, clock holdover and recovery policy for no-NTP environments are explicitly deferred; no LoRa timing protocol or offline authorization mode is required in v1.
@@ -66,6 +82,6 @@ Per the architecture's testing mandate, the coding agent must implement and run 
   * Config schema validation, serialization/persistence round-trips, and MQTT broker IP failover ordering.  
   * NTP-synchronized wall-clock timestamp formatting and separation of wall-clock and monotonic elapsed-time logic, using injected clocks.  
 * **Integration / harness tests:**  
-  * Provisioning/HTTP config handler tests (validating SSID lists, mDNS name, MQTT IPs, and OTA password persistence) and MQTT reconnect/failover tests against a local test broker.  
+  * Provisioning/HTTP handler tests: all three tabs, defaults and role fields, candidate validation and atomic commit/reboot, unchanged secret handling, authentication/CSRF, invalid configuration and power-loss recovery, and never rendering or logging secret values. Test both first-boot and configured paths, scan status/selection, recovery triggers and no RF/input events in setup mode. MQTT reconnect/failover tests against a local test broker.  
 * **Hardware / bench checks:**  
-  * Verify SoftAP \+ DHCP \+ `192.168.1.1:80` first-boot flow, mDNS resolution, multi-AP RSSI roaming, AP-failure re-initialization, authenticated OTA upload, and successful NTP synchronization with Internet access.
+  * Verify protected SoftAP + DHCP + `192.168.1.1:80` first-boot flow, Wi-Fi scanning from a browser while the AP is active, save/reboot and mDNS access to the same three tabs, multi-AP RSSI roaming, automatic and physical recovery, recovery after wrong Wi-Fi credentials without loss of durable state, authenticated OTA upload, and successful NTP synchronization. Confirm scanning, web requests and provisioning do not cause unintended RF, blocked keypad feedback, watchdog resets or secret disclosure.
