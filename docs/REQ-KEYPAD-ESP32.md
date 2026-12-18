@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.1)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.2)
 
 ## 1\. Purpose & Architectural Role
 
@@ -68,7 +68,7 @@ All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/
 }
 ```
 
-The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NTP-synchronized wall clock at submission time, per [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6. The `code` remains a string, preserving original length and leading zeroes.
+The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NTP-synchronized wall clock at submission time, per [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6. The `code` remains a string, preserving original length and leading zeroes. Each completed logical entry receives a globally unique `event_id` (e.g. a UUID, at most 128 UTF-8 bytes) within the gate area, including across node restarts. All delivery retries for one entry retain the original ID and timestamp because the Validator derives a stable, short-lived open command from them. Never assign a new ID or timestamp to retry an old submission.
 
 * **Node Status (`retain: true`):**  
   * **Topic:** `hoa/gate/<area>/<node_id>/status`  

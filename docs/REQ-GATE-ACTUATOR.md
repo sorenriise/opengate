@@ -1,4 +1,4 @@
-# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.1)
+# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.2)
 
 ## 1\. Purpose & Architectural Role
 
@@ -7,7 +7,7 @@ This document specifies the requirements for a **Gate Actuator Node** within the
 Per the guiding architecture, this node is a **command consumer**:
 
 * It has no knowledge of credential validation, keypads, QR scanners, ALPR cameras, or policy rules.  
-* It listens for authorized open commands over MQTT, enforces replay/expiration guards, transmits the configured 8-bit OOK frame sequence, and publishes actuator status.
+* It listens for open commands delivered by the trusted MQTT broker, checks message shape, expiration, duplicate delivery and local readiness, transmits the configured 8-bit OOK frame sequence, and publishes actuator status and command results. It never validates an access credential or performs a second authorization decision.
 
 ---
 
@@ -37,30 +37,56 @@ All RF timing parameters are represented as integer microseconds (`µs`, or `_us
   * Insert a **40000 µs gap** (TX LOW/idle) **between each transmission** (4 gaps across 5 transmissions), measured from the end of the final bit slot of one frame to the start of the first bit slot of the next frame. The gap is additional to the final bit's LOW duration. The preamble is emitted once before the first frame only. No extra gap is required before the first frame or after the last frame.  
   * At default settings, total scheduled duration is 10000 + (5 × 8 × 4000) + (4 × 40000) = 330000 µs (330 ms). The output is LOW at completion.  
 * **Concurrency & Queueing:**  
-  * If a new valid open command arrives while a 5-repeat TX sequence is already in progress, either ignore/coalesce it (reporting busy/already-active) or deduplicate via `cmd_id` so overlapping RF bursts do not corrupt timing.
+  * Only one transmission may be active. For a distinct fresh command arriving while busy, durably consume its ID and reject it with reason `busy`; do not queue, overlap or restart RF sequences. A duplicate is rejected as `duplicate`, not treated as a new command. See §4 for the exact processing order. The RF output must default LOW on boot and reset.
 
 ---
 
-## 4\. MQTT Topic & Payload Contracts
+## 4\. Open Command Trust, Delivery, Replay & MQTT Contracts
 
-All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/gate/main/...`):
+### 4.1. Trust model
 
-* **Open Command (Subscribed):**  
-  * **Topic:** `hoa/gate/<area>/actuator/cmd/open`  
-  * **Expected fields:** `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`  
-  * **Validation rules:**  
-    * Reject malformed JSON or missing required fields.  
-    * Reject/ignore commands where current UTC Unix epoch milliseconds are at or after `expires_at`. For v1, assume an NTP-synchronized wall clock as defined in the Architecture and ESP32 Common requirements; LoRa time updates and offline clock handling are deferred. The expiry check is performed before starting transmission; local RF timing uses a monotonic clock.  
-    * Deduplicate `cmd_id` so replayed or retained commands after reconnect do not re-trigger the gate.  
-* **Actuator State (`retain: true`):**  
-  * **Topic:** `hoa/gate/<area>/actuator/state`  
-  * **States:** e.g., `idle`, `transmitting`, `pulsed` (completed), `rejected`, `fault`.  
-* **Node Status (`retain: true`):**  
-  * **Topic:** `hoa/gate/<area>/<node_id>/status`  
-  * **Payload:** `"online"` when connected; LWT set to `"offline"` (`retain: true`).  
-* **MQTT Client Rules:**  
-  * Unique `client_id` and per-client ACLs (subscribe only to `.../cmd/open`; publish only to `.../actuator/state` and `.../status`).  
-  * Non-blocking Wi-Fi/MQTT reconnection with backoff; never open/transmit on disconnect.
+V1 assumes a closed dedicated system Wi-Fi/LAN, commissioned trusted nodes, a private MQTT broker and synchronized UTC clocks (Internet/NTP as defined in the common requirements). Existing broker credentials and ACLs restrict topic publication/subscription by role; any configured trusted command producer with publish permission on this area's open topic may issue a command. The Actuator trusts the broker-delivered command and does not authenticate the access credential, check a validator identity allowlist, require a second approval, verify a signature, or implement a challenge/response protocol. The producer identity and reason are diagnostic metadata, not authorization claims to be evaluated.
+
+Application-layer message signing, malicious or compromised trusted nodes, deliberate forgery, and attacks that rewrite command IDs or expiration times are out of scope for v1. Future signed messages may add integrity/authenticity protection without changing the separation of policy and actuation. The guards below address inadvertent duplicates, stale delivery and unsafe local execution even in a trusted network.
+
+### 4.2. Open command (subscribed)
+
+* **Topic:** `hoa/gate/<area>/actuator/cmd/open` for the Actuator's configured area.
+* **Delivery:** Publish and subscribe using QoS 1; the publisher MUST set retain=false. Refuse delivery marked as retained (including a legacy retained command encountered on subscription). Use clean/nonpersistent MQTT sessions for command delivery (MQTT 3.1.1 Clean Session=1, or MQTT 5 Clean Start=1 with Session Expiry Interval=0). Neither producer nor Actuator may queue open actions while disconnected or automatically replay commands on reconnect; re-subscribe and handle only fresh commands delivered on the active session.
+* **Payload:** UTF-8 JSON object with these required fields.
+
+| Field | Type and semantics |
+| --- | --- |
+| `cmd_id` | Nonempty string, at most 128 UTF-8 bytes; unique within the area for each logical request; identical for retries or repeat processing of that request |
+| `issued_at` | JSON integer UTC Unix epoch milliseconds when the original logical request was created; not refreshed on retransmission |
+| `expires_at` | JSON integer UTC Unix epoch milliseconds; fixed at original creation, greater than `issued_at`, at most 5000 ms later |
+| `source_event_id` | Nonempty string at most 128 UTF-8 bytes; source event or request ID for correlation |
+| `validator_id` | Nonempty string at most 64 UTF-8 bytes; historical field name for command-producing node ID, not a security token |
+| `reason` | Nonempty string at most 128 UTF-8 bytes; diagnostic reason, never the access credential |
+
+Timestamp values must be nonnegative safe integers (maximum 9007199254740991). The publisher must not renew the same request by changing its ID or times. For a keypad-triggered request, use the originating `event_id` as `cmd_id` and `source_event_id`; use its UTC timestamp as `issued_at` and that timestamp plus 5000 ms as `expires_at`. Other event-based producers follow the same rule for globally unique source IDs within the area. A direct trusted command producer generates a new unique request ID and assigns the original request timestamp once. Both IDs may be that request ID. An MQTT retry reuses the exact command fields. Publishers must not enqueue commands during loss of connectivity. An expired user attempt requires a new input/request, not a fresh command generated from an old request.
+
+### 4.3. Command acceptance and durable duplicate protection
+
+Use the NTP-synchronized wall clock for freshness and a monotonic clock for local RF timing. V1 assumes valid wall-clock synchronization; LoRa time and extended clock holdover/rollback recovery are deferred. Before initial clock sync or whenever the clock is known to be invalid, do not start RF.
+
+Process commands serially with respect to local readiness and the consumed-ID store:
+
+1. Reject malformed payloads or invalid types/ranges as `malformed`, retained deliveries as `retained`, an unavailable clock as `clock_unavailable`, and a disconnected/inactive command session as `disconnected`. No RF.
+2. Let `now` be the current UTC epoch milliseconds. Reject as `invalid_time` when `expires_at <= issued_at`, the lifetime exceeds 5000 ms, or `issued_at > now + 1000` (the permitted future clock skew is 1 second). Reject as `expired` when `now >= expires_at`. No RF.
+3. Reject a previously consumed `cmd_id` as `duplicate`; check the persisted store, not the MQTT DUP flag or transport packet ID. Do not start another transmission.
+4. For a new fresh command, atomically persist the ID and its expiry before generating any RF or returning a busy rejection. Mark it consumed even if the Actuator is busy, to prevent a retransmitted busy command from opening later. If persistence fails or the store has no free capacity, do not transmit; report `storage_fault` or `capacity` respectively.
+5. If already transmitting, reject as `busy` without queueing. Otherwise verify the connection, valid clock and expiration again immediately before starting RF. If no longer ready, do not transmit; report the appropriate rejection. On success, publish the transmitting state and initiate one configured RF sequence. Expiration is an admission deadline; once a sequence begins it need not be truncated solely because the deadline passes.
+6. On completion set the output LOW and publish completed result. On observed Wi-Fi/MQTT disconnect or hardware fault during transmission, abort the sequence, force the output LOW as soon as the failure is detected, and never resume it. Report aborted/fault when able. Physical movement may already have been requested; the Actuator does not infer whether the gate actually opened.
+
+**Consumed-ID store:** Store entries in nonvolatile storage keyed by `cmd_id` within the configured area, with their original `expires_at`. Retain each record until at least `expires_at + 60000` ms (60-second grace under the v1 NTP assumption), pruning expired/grace-complete records only with a valid clock. The default bounded capacity is 256 unpruned entries; do not evict a younger record to make room. Recover the store before accepting any commands on reboot; if it cannot be reliably recovered, remain unable to transmit and report a fault until repaired/re-provisioned. An initially unprovisioned, otherwise healthy device starts with an empty store. This provides at-most-once admission of a given request within its validity window across normal reconnects and restarts. A power failure after persisting an ID but before completing RF may lose or partially execute that command; prefer no automatic retry over duplicate physical actuation. No exactly-once gate-movement guarantee is claimed.
+
+### 4.4. State and outcome topics
+
+* **Actuator State (retained):** `hoa/gate/<area>/actuator/state` — current operational state (e.g., `idle`, `transmitting`, `pulsed` on completion, `fault`). Rejection of an unrelated busy or duplicate command must not overwrite an active transmitting state. Physical gate position is a separate sensor-derived state, if available.
+* **Command Result (not retained, QoS 1):** `hoa/gate/<area>/actuator/result` — JSON object `{ cmd_id, source_event_id, timestamp, status, reason }`. Echo the request identifiers; if a malformed payload has no usable identifiers use JSON null for the affected identifier(s). `timestamp` is current synchronized UTC epoch milliseconds. If the clock is unavailable, suppress the timestamped result rather than invent a timestamp, and report the local readiness fault via operational status/diagnostics. `status` is `completed` with reason `completed` on RF completion; `rejected` for pre-start guards (including `capacity`); `fault` for `storage_fault` or `hardware_fault`; `aborted` with reason `disconnected` for a transmission interrupted by connectivity loss. The reason codes are defined in §4.3. Report each observed attempt's final outcome when connected with valid time; a duplicate response does not mean the original request failed. Do not interpret a completed RF sequence as a verified gate opening. Result delivery is best effort when connectivity is lost, not a promise of durable audit delivery.
+* **Node Status (retained):** `hoa/gate/<area>/<node_id>/status` — `"online"` when connected and LWT `"offline"` on loss.
+* **MQTT Client Rules:** Unique `client_id`, broker role ACLs, nonblocking Wi-Fi/MQTT reconnect. Actuator subscribes to its configured area's command topic only; publishes state, result and own status. Never take an MQTT PUBACK, a result message, or a retained operational state to be an authorization or a physical gate-position confirmation.
 
 ---
 
@@ -69,9 +95,10 @@ All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/
 Per the architecture's testing mandate, the coding agent must implement and run automated tests as part of delivering this module:
 
 * **Unit tests (off-target / host-runnable):**  
-  * Command guard tests: malformed payloads, expired `expires_at` (including boundary equality), duplicate `cmd_id` replay suppression, and fail-safe rejection.  
+  * Command guard tests: malformed fields and ranges, retained message rejection, no trusted clock, disconnected session, 5-second maximum lifetime, 1-second future-skew boundary, exact expiry equality, fixed request ID/expiry across retries, duplicate suppression, and acceptance of a fresh command from a permitted trusted producer without a signature or local identity allowlist.  
+  * Durable consumed-ID tests: verify persistence precedes simulated RF, duplicate rejection after reconnect/reboot and even after crash between persistence and RF; capacity, pruning and unusable/corrupt store fail closed; a new busy request is consumed and remains rejected on repeated delivery after the RF sequence ends. Test expiry/disconnect before RF start, abort on disconnect/hardware fault during RF, and never resume after reset. Check result IDs/reasons and busy rejections do not change transmitting state.  
   * Frame/schedule builder tests: verify exact preamble (`5000 µs` HIGH / `5000 µs` LOW), 8-bit encoding (`0` \-\> `600 µs` HIGH / `3400 µs` LOW, `1` \-\> `2200 µs` HIGH / `1800 µs` LOW), `5` repetitions, four `40000 µs` gaps between transmissions, a single preamble, a total scheduled duration of `330000 µs`, and idle LOW on completion using a simulated monotonic clock and configurable 8-bit keys.  
 * **Integration / harness tests:**  
-  * Against an isolated local MQTT broker, verify subscription handling, `cmd_id` deduplication across reconnects, rejection of stale commands, and published `actuator/state` \+ LWT status transitions.  
+  * Against an isolated local MQTT broker, verify clean-session subscription handling, QoS 1 duplicate delivery, non-retention, rejection of legacy retained/stale commands, `cmd_id` deduplication across reconnects and simulated actuator restart, no delivery from an offline application queue, and correlation of `actuator/result`, `actuator/state` and LWT transitions. Test at least two different configured trusted command producer IDs without local allowlist changes.  
 * **Hardware / bench checks:**  
   * Capture GPIO/RF output on a logic analyzer or oscilloscope/SDR to verify exact 310 MHz OOK timing, preamble, 5-repeat spacing, watchdog stability, and real gate receiver response.
