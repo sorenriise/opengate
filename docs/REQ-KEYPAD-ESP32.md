@@ -1,8 +1,8 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.3)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.4)
 
 ## 1\. Purpose & Architectural Role
 
-This document specifies the requirements for a **Keypad Input Node** running on an ESP32 within the HOA Gate Access Architecture. The node captures key presses from a 3x4 matrix keypad with a dedicated backlight control line, manages digit-entry state and user visual feedback, and publishes completed codes to MQTT for validation.
+This document specifies the requirements for a **Keypad Input Node** running on an ESP32-C3 Super Mini in the v1 deployment within the HOA Gate Access Architecture. The node captures key presses from a 3x4 matrix keypad with a dedicated backlight control line, manages digit-entry state and user visual feedback, and publishes completed codes to MQTT for validation.
 
 Per the guiding architecture, this node is a **thin producer**:
 
@@ -12,6 +12,8 @@ Per the guiding architecture, this node is a **thin producer**:
 ---
 
 ## 2\. Hardware Interface
+
+All common and keypad-specific configuration (including the seven matrix GPIOs, backlight GPIO and polarity) is set using the shared web UI; see [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §3.1 and [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §4. The board profile and actual wiring must be verified before enabling GPIO functions.
 
 * **Matrix Keypad (3x4):**  
   * Keys: `0`–`9`, `*` (reset), and `#` (terminator).  

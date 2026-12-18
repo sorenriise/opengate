@@ -1,8 +1,8 @@
-# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.4)
+# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.5)
 
 ## 1\. Purpose & Architectural Role
 
-This document specifies the requirements for a **Keycode Validator Node** within the HOA Gate Access Architecture. It may run as a physical ESP32 node or as a virtual/software node on the Raspberry Pi.
+This document specifies the requirements for a **Keycode Validator Node** within the HOA Gate Access Architecture. The v1 implementation is an independent Raspberry Pi 5 software service (see [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md)). It uses a local configuration file as specified in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md), not an ESP32 web interface. Other hardware targets remain possible but are out of scope for v1.
 
 The Validator consumes authoritative full-block provisions from the local Code Manager, persists valid replacements, and periodically publishes the hashes of the blocks actually installed. It does not retrieve credentials from external sources, interpret the future remote index, or perform LoRa synchronization. It makes decisions using the currently installed local table without requiring the manager to be online or an entire credential snapshot to be synchronized.
 
@@ -162,4 +162,4 @@ Per the architecture's testing mandate, the coding agent must implement and run 
 * **Integration tests:**  
   * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and inventory reconciliation. Start the manager before the validator and vice versa; verify an initially empty Validator obtains Block 0, preloaded unmatched blocks (including nonzero indices) are repaired, invalid/retained block messages do not overwrite installed blocks, and failed/missed transfers are repaired at the next report. Restart either service or the broker and check recovery. Verify valid persisted codes remain usable with the manager offline or during reconciliation, while empty/corrupt/unprovisioned blocks never produce a match. Verify inventory ACL isolation across validators and areas.  
 * **Runtime / bench checks:**  
-  * Verify memory/flash budget and persistence on ESP32 (if deployed on MCU) or systemd/restart recovery and ACL enforcement on Raspberry Pi.
+  * Verify Pi 5 systemd startup/restart recovery, file configuration and ACL enforcement.

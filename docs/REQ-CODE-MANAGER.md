@@ -1,10 +1,10 @@
-# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.3)
+# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.4)
 
 ## 1\. Purpose & Architectural Role
 
 This document specifies a minimal **stub Code Manager** node for the HOA Gate Access Architecture. Its sole purpose in this phase is to populate and publish **two valid keycodes**—`"1882"` and `"111222"`—over MQTT using the block-update contract established for the Keycode Validator (`REQ-KEYCODE-VALIDATOR.md`).
 
-Per the guiding architecture, this stub may run as a virtual node on the Raspberry Pi (or on an ESP32). It owns the desired credential table and reconciles it against hashes of the blocks installed by each Validator. This responsibility stays with the manager when its hardcoded data is replaced with a remote credential source; the Validator's local protocol does not depend on that source.
+The v1 stub runs as an independent Raspberry Pi 5 process, using the local configuration file in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md). The full future Code Manager is planned for Heltec ESP32-S3 with SX1262 and will use the common ESP32 configuration UI; see [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md). No Heltec or LoRa implementation is required for the v1 stub. It owns the desired credential table and reconciles it against hashes of the blocks installed by each Validator. This responsibility stays with the manager when its hardcoded data is replaced with a remote credential source; the Validator's local protocol does not depend on that source.
 
 ---
 
