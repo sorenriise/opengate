@@ -1,4 +1,4 @@
-# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.1)
+# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.2)
 
 ## 1\. Purpose & Architectural Role
 
@@ -10,34 +10,27 @@ Per the guiding architecture, this stub may run as a virtual node on the Raspber
 
 ## 2\. Stub Credential Scope
 
-* **Hardcoded Valid Codes:** Only `"1882"` and `"111222"` are valid.  
-* **Normalization & Packing:**  
-  * `"1882"` → 4-digit code, normalized to 6-digit representation `001882` with its 4-digit length flag and stub owner/type metadata.  
-  * `"111222"` → 6-digit code `111222` with its 6-digit length flag and stub owner/type metadata.  
-* **Block Layout Compatibility:**  
-  * Pack the two entries into **Block `0`** (200 bytes \= 50 × 32-bit entries), filling remaining slots in Block `0` with the unused sentinel (`0x000` top/reserved bits as defined in `REQ-KEYCODE-VALIDATOR.md`).  
-  * Blocks `1`–`49` are not actively populated by the stub (or are left untouched/empty).
+* **Hardcoded valid codes:** Only the two synthetic test credentials specified in Validator §2 are valid. These fixtures are for testing only and must not be used as real HOA access credentials.
+* **Normalization & Packing:** Use the normative masks, length mapping, metadata values, byte order and test vectors in [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §2.
+* **Block Layout Compatibility:** Publish Block 0 with the two fixture words in slots 0 and 1 and 48 zero-word sentinel slots. The payload is exactly 200 bytes before Base64 encoding, with checksum `3b90b063`. The stub snapshot is authoritative for the entire logical table: all slots in Blocks 1–49 are unused. The validator clears those blocks when activating the snapshot; the manager does not send 49 empty-block messages.
 
 ---
 
 ## 3\. MQTT Publishing Behavior
 
-All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/gate/main/...`):
+Use the canonical contracts in [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §§2–3; the manager must not define a separate interpretation of the wire format.
 
-* **Block Update (`hoa/gate/<area>/auth/codes/block`):**  
-  * Publish Block `0` as a JSON payload containing `update_id`, `timestamp`, `source_node_id`, `block_number: 0`, encoding (`"base64"` or `"hex"`), and the 200-byte block payload.  
-  * Publish on startup/connect, and optionally re-publish on a periodic heartbeat/resync interval or upon receiving a resync request (if configured).  
-* **Retained Snapshot / Metadata (`hoa/gate/<area>/auth/codes/state`, `retain: true`):**  
-  * Publish stub version/metadata (e.g., `stub-v0.1`, `block_count: 1`, `code_count: 2`, `timestamp`) so reconnecting validators can verify sync state.  
-* **Node Status (`hoa/gate/<area>/<node_id>/status`, `retain: true`):**  
-  * Publish `"online"` on connect with LWT set to `"offline"`.
+* **Block Update:** On `hoa/gate/<area>/auth/codes/block`, publish Block 0 as a UTF-8 JSON object with the required fields `update_id`, `timestamp`, `source_node_id`, `version`, `block_index`, `encoding`, `payload_200b`, and `checksum`. For this stub, `version = "stub-v0.1"`, `block_index = 0`, `encoding = "base64"`, and `checksum = "3b90b063"`. The payload is standard padded Base64 of the packed 200 bytes. Do not publish to `auth/codes/update` or use the field name `block_number`.
+* **Snapshot Metadata:** On `hoa/gate/<area>/auth/codes/state`, publish the required object from Validator §3.2 with the same `source_node_id` and `version`, `block_count = 1`, `code_count = 2`, and `block_checksum = "3b90b063"`.
+* **Delivery:** Publish both block and metadata at QoS 1 with `retain: true` on every MQTT connect/reconnect, including initial startup. A late subscriber must be able to retrieve both retained messages without waiting for a manager restart. Duplicate publication is permitted; the snapshot version and bytes remain fixed for the stub fixture. All `timestamp` values are UTC Unix epoch milliseconds.
+* **Node Status:** On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with the retained LWT set to `"offline"`.
 
 ---
 
 ## 4\. Constraints & Non-Goals (Stub Phase)
 
 * No persistent database, external API, admin UI, or code-revocation/expiration logic.  
-* No multi-block LoRa fragmentation/retry protocol (single MQTT publish of Block `0`).  
+* No general multi-block synchronization or LoRa fragmentation/retry protocol. The retained MQTT bootstrap is intentionally limited to Block 0 and its metadata; the generalized 50-block format does not imply a complete transport protocol.  
 * Must use a unique `client_id` and respect broker ACLs (publish only to `.../auth/codes/...` and `.../status`).
 
 ---
@@ -46,5 +39,5 @@ All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/
 
 Per the architecture's testing mandate, the coding agent must implement and run automated tests as part of delivering this stub:
 
-* **Unit tests:** Verify exact packing of `"1882"` (`001882`, 4-digit flag) and `"111222"` (6-digit flag), 200-byte Block `0` sizing, and `0x000` sentinel padding in unused slots.  
-* **Integration tests:** Against an isolated local MQTT broker, verify publication of `hoa/gate/<area>/auth/codes/block` (block `0`), retained `auth/codes/state`, and LWT status, and confirm end-to-end acceptance of `"1882"` and `"111222"` alongside rejection of an arbitrary code (e.g., `"9999"`) when paired with the Keycode Validator.
+* **Unit tests:** Verify exact packed words and wire bytes in Validator §2, 200-byte Block 0 sizing, 48 all-zero padding words, standard padded Base64 length of 268 characters, CRC-32 `3b90b063`, and exact JSON field names and types from Validator §3.  
+* **Integration tests:** Against an isolated local MQTT broker, verify QoS 1 and retention for both the Block 0 and snapshot metadata publications, matching identity/version/checksum, and LWT status. Start the validator both before and after the manager and verify acceptance of the two synthetic credentials and rejection of nonmatching codes (including different-length representations of the same numeric value); restart the validator and confirm retained snapshot recovery.

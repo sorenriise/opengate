@@ -1,10 +1,10 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.0)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.1)
 
 ## 1\. Purpose & Scope
 
 This document defines the shared platform, networking, provisioning, time-sync, and update requirements that apply to **all ESP32 nodes** in the HOA Gate Access Architecture (such as the Keypad ESP32, RF Gate Actuator ESP32, and any ESP32-hosted validator or sensor node).
 
-Per the guiding architecture, these rules are non-blocking and resilient to offline or single-subnet deployments.
+Per the guiding architecture, these rules are non-blocking and resilient to temporary connectivity failures on a single subnet. A v1 target deployment assumes Internet and NTP access.
 
 ---
 
@@ -50,8 +50,10 @@ Per the guiding architecture, these rules are non-blocking and resilient to offl
 
 ## 6\. Time Synchronization (NTP)
 
-* **Best-Effort Sync:** Nodes may operate in environments **without internet access**. If upstream/local NTP is reachable, synchronize wall-clock time via NTP; if NTP is unavailable or times out, continue normal MQTT and local control operation without blocking or failing startup.  
-* **Timestamping:** Use NTP-synced timestamps when available and fall back cleanly to monotonic/uptime or un-synced markers clearly noted in payloads/logs.
+* **v1 deployment assumption:** Internet access and a reachable NTP server are available. ESP32 nodes synchronize their wall clocks via NTP, non-blockingly, before publishing time-dependent MQTT messages or processing time-dependent authorization commands. The Raspberry Pi and other software nodes likewise have NTP-synchronized clocks.
+* **Timestamping:** All MQTT wall-clock timestamps are JSON integers representing UTC Unix epoch milliseconds, including `timestamp`, `issued_at`, and `expires_at`. Uptime or monotonic values must not be substituted for an absolute wall-clock timestamp.
+* **Local timing:** Use a monotonic clock for keypad timeouts, feedback animation, Wi-Fi/MQTT backoff, and watchdog-related scheduling; RF waveform scheduling uses microsecond resolution.
+* **Future scope:** Offline deployments will receive time updates over LoRa. The transport, clock holdover and recovery policy for no-NTP environments are explicitly deferred; no LoRa timing protocol or offline authorization mode is required in v1.
 
 ---
 
@@ -62,8 +64,8 @@ Per the architecture's testing mandate, the coding agent must implement and run 
 * **Unit tests (host-runnable / off-target):**  
   * AP scan ranking/sorting (strongest RSSI first, multi-AP same-SSID ordering, empty/filtered scan results).  
   * Config schema validation, serialization/persistence round-trips, and MQTT broker IP failover ordering.  
-  * NTP fallback/status state transitions (synced vs. offline/unavailable).  
+  * NTP-synchronized wall-clock timestamp formatting and separation of wall-clock and monotonic elapsed-time logic, using injected clocks.  
 * **Integration / harness tests:**  
   * Provisioning/HTTP config handler tests (validating SSID lists, mDNS name, MQTT IPs, and OTA password persistence) and MQTT reconnect/failover tests against a local test broker.  
 * **Hardware / bench checks:**  
-  * Verify SoftAP \+ DHCP \+ `192.168.1.1:80` first-boot flow, mDNS resolution, multi-AP RSSI roaming, AP-failure re-initialization, authenticated OTA upload, and offline operation with unreachable NTP.
+  * Verify SoftAP \+ DHCP \+ `192.168.1.1:80` first-boot flow, mDNS resolution, multi-AP RSSI roaming, AP-failure re-initialization, authenticated OTA upload, and successful NTP synchronization with Internet access.

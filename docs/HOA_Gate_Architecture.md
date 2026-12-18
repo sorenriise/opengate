@@ -1,4 +1,4 @@
-# HOA Gate Access Architecture (v1.3)
+# HOA Gate Access Architecture (v1.4)
 
 ## 1\. Purpose & Scope
 
@@ -15,7 +15,7 @@ All node types listed below represent **example modular roles** in the architect
   * *Examples:* Keypad ESP32, QR Scanner ESP32, License Plate Recognition (ALPR) camera node.  
 * **Intermediate Validator & Policy / Management Nodes (Processors & Configurators):** Decoupled nodes that sit between event producers and command consumers—or manage dynamic rule/credential sets—by subscribing to events/state and publishing authorization outcomes or configuration updates over MQTT. Any such node may run as an ESP32 or as a virtual service on the Raspberry Pi.  
   * *Example — Keycode Validator Node (ESP32 or Pi virtual node):* Subscribes to keypad events (`hoa/gate/+/keypad/event`), evaluates whether a submitted code is valid (against active codes, schedules, or rules), and publishes an authorization/open decision (`hoa/gate/+/actuator/cmd/open` or a policy decision topic).  
-  * *Example — Code / Credential Management Node (ESP32 or Pi virtual node):* Maintains and updates the set of valid keycodes (or passes/plates) and publishes updates or snapshots (e.g., `hoa/gate/+/auth/codes/update` / retained state) so validators or policy services stay current without tight coupling.  
+  * *Example — Code / Credential Management Node (ESP32 or Pi virtual node):* Maintains and updates the set of valid keycodes (or passes/plates) and publishes updates or snapshots (e.g., `hoa/gate/+/auth/codes/block` and retained state) so validators or policy services stay current without tight coupling.  
 * **Actuator Node (Command Consumer):** Subscribes to authorized open commands and triggers the physical gate relay/signal—unaware of how the user authenticated or which validator approved the request.  
   * *Example:* Gate Actuator ESP32 (or Pi-attached relay controller).  
 * **Observer & Persistence Nodes (Fan-Out Consumers):** Passive subscribers that leverage MQTT pub/sub fan-out to record history or maintain live system state without coupling to input, validator, or actuator nodes.  
@@ -37,15 +37,18 @@ All node types listed below represent **example modular roles** in the architect
 
 ## 4\. MQTT Topic & Payload Contracts
 
-All nodes share a consistent topic namespace (`hoa/gate/<area>/...`):
+All nodes share a consistent topic namespace (`hoa/gate/<area>/...`). For v1, deployments assume Internet access and NTP-synchronized UTC wall clocks for both physical and virtual nodes. All MQTT wall-clock fields (`timestamp`, `issued_at`, `expires_at`, `last_opened_at`, etc.) are JSON integers representing Unix epoch milliseconds (UTC). Local elapsed-time logic uses a monotonic clock. Future LoRa-based time distribution is out of scope for v1; it must preserve these timestamp semantics.
+
+The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §§2–3 are normative for credential entry encoding, full-block payloads and stub snapshot synchronization:
 
 * **Input Events (Producers → Fan-Out Consumers):**  
   * `hoa/gate/main/keypad/event` — `{ event_id, timestamp, node_id, type: "keypad", code }`  
   * `hoa/gate/main/qr/event` — `{ event_id, timestamp, node_id, type: "qr", token }`  
   * `hoa/gate/main/alpr/event` — `{ event_id, timestamp, node_id, type: "alpr", plate, confidence }`  
 * **Credential & Rule Management (Management Node → Validators / Observers):**  
-  * `hoa/gate/main/auth/codes/update` — `{ update_id, timestamp, source_node_id, action: "set" | "upsert" | "revoke", codes }`  
-  * `hoa/gate/main/auth/codes/state` (`retain: true`) — Current active code version/metadata (or sanitized snapshot) for nodes initializing or reconnecting  
+  * `hoa/gate/main/auth/codes/block` — Full replacement of one 200-byte block; `{ update_id, timestamp, source_node_id, version, block_index, encoding, payload_200b, checksum }`. See Validator §§2–3 for exact fields, serialization and integrity checks.  
+  * `hoa/gate/main/auth/codes/state` — `{ timestamp, source_node_id, version, block_count, code_count, block_checksum }`. In the v1 stub, both block and state are retained at QoS 1 so a validator can receive the complete single-block snapshot after subscribing.  
+  * There is no `auth/codes/update` alias in v1. Incremental set/upsert/revoke messages and general multi-block snapshot synchronization are future extensions, not interchangeable with full-block messages.  
 * **Authorization Commands (Validator / Policy Node → Actuator \+ Observers):**  
   * `hoa/gate/main/actuator/cmd/open` — `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`  
 * **System State & Health (`retain: true`):**  
@@ -58,7 +61,7 @@ All nodes share a consistent topic namespace (`hoa/gate/<area>/...`):
 
 ## 5\. End-to-End Message Flow
 
-1. **Credential/code management (asynchronous):** A Code Management node (ESP32 or Pi virtual node) publishes updates to `hoa/gate/main/auth/codes/update` (and retained state on `.../auth/codes/state`). Validator nodes consume these updates and maintain their active rule set; Archiving logs the change.  
+1. **Credential/code management (asynchronous):** A Code Management node (ESP32 or Pi virtual node) publishes the retained full block on `hoa/gate/main/auth/codes/block` and the matching retained metadata on `.../auth/codes/state`. Validators activate the verified v1 stub snapshot as defined in Validator §3; Archiving logs the change if deployed.  
 2. **Event capture:** An input node (e.g., Keypad ESP32, QR ESP32, or ALPR node) publishes an observation event to its `.../event` topic.  
 3. **Parallel fan-out:**  
    * Relevant validator/policy nodes (e.g., Keycode Validator on an ESP32 or Pi) subscribe to the event topic and evaluate validity.  
@@ -82,9 +85,10 @@ All nodes share a consistent topic namespace (`hoa/gate/<area>/...`):
 ## 7\. Reliability, Security & Agent Handoff Rules
 
 * **Identity & ACLs:** Each physical or virtual node uses a unique `client_id` and per-client broker credentials/ACLs (e.g., input nodes publish only to their own `.../event` and `.../status`; code management nodes publish only to `.../auth/codes/...` and `.../status`; validator nodes subscribe to events/code updates and publish to `.../cmd/open`; actuator nodes subscribe only to `.../cmd/open` and publish to `.../actuator/state` and `.../status`).  
-* **Replay & stale-command protection:** Actuators must reject commands past `expires_at` or with a previously executed `cmd_id`.  
+* **Replay & stale-command protection:** Actuators must reject commands at or after `expires_at` or with a previously executed `cmd_id`.  
 * **Non-blocking & resilient operation:** ESP32 nodes must handle Wi-Fi/MQTT reconnects non-blockingly without stalling local watchdogs; virtual Pi nodes must handle broker restarts cleanly, re-subscribe automatically, and sync retained state.  
 * **Example Companion Requirement Docs:**  
+  * `REQ-ESP32-COMMON.md` *(shared platform and NTP requirements for ESP32 nodes)*  
   * `REQ-KEYCODE-VALIDATOR.md` *(example intermediate validator: ESP32 or Pi virtual node)*  
   * `REQ-CODE-MANAGER.md` *(example credential/code updater: ESP32 or Pi virtual node)*  
   * `REQ-GATE-ACTUATOR.md` *(relay pulse, deduplication, fail-safe rules)*  
