@@ -1,4 +1,4 @@
-# HOA Gate Access Architecture (v1.6)
+# HOA Gate Access Architecture (v1.7)
 
 ## 1\. Purpose & Scope
 
@@ -44,7 +44,8 @@ All nodes share a consistent topic namespace (`hoa/gate/<area>/...`). For v1, de
 The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §§2–3 are normative for credential entry encoding, full-block payloads, local activation, and inventory reconciliation:
 
 * **Input Events (Producers → Fan-Out Consumers):**  
-  * `hoa/gate/main/keypad/event` — `{ event_id, timestamp, node_id, type: "keypad", code }`  
+  * `hoa/gate/main/keypad/event` — `{ event_id, timestamp, node_id, type: "keypad", code }`, QoS 1, not retained; see [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md) §5.  
+  * `hoa/gate/main/keypad/feedback` — Validator → keypad, `{ event_id, node_id, status, reason, timestamp }`, QoS 1, not retained. Echo the originating keypad ID/event ID; keypad accepts only a correlated response within two seconds and rejects stale/duplicate messages according to Keypad §3.3. Feedback is a credential decision, not confirmed gate motion.  
   * `hoa/gate/main/qr/event` — `{ event_id, timestamp, node_id, type: "qr", token }`  
   * `hoa/gate/main/alpr/event` — `{ event_id, timestamp, node_id, type: "alpr", plate, confidence }`  
 * **Credential & Rule Management (Manager ↔ Validators):**  
@@ -67,7 +68,7 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 1. **Credential/code management (asynchronous):** A Code Management node (ESP32 or Pi virtual node) publishes complete blocks on `hoa/gate/main/auth/codes/block` on initial provisioning and desired-data changes. Validators independently install verified blocks and report actual inventories on `.../auth/codes/inventory/<validator_id>`. The manager compares the inventories to its desired table and pushes only mismatching blocks for reconciliation. The validator does not block authorization while inventories are being reconciled.  
 2. **Event capture:** An input node (e.g., Keypad ESP32, QR ESP32, or ALPR node) publishes an observation event to its `.../event` topic.  
 3. **Parallel fan-out:**  
-   * Relevant validator/policy nodes (e.g., Keycode Validator on an ESP32 or Pi) subscribe to the event topic and evaluate validity.  
+   * Relevant validator/policy nodes (e.g., Keycode Validator on an ESP32 or Pi) subscribe to the event topic and evaluate validity. V1 uses a single decision-producing Keycode Validator for each area, which publishes correlated feedback to the originating keypad; other credential inventory replicas may exist but do not independently decide the same keypad event.  
    * The Archiving Node independently logs the incoming event.  
 4. **Command & execution:** If the event is valid and fresh, the validator publishes an open command using the original event ID and timestamp to `hoa/gate/main/actuator/cmd/open`. Other trusted command producers may use the same contract.  
    * The Gate Actuator checks format and freshness and durably consumes `cmd_id` before starting transmission; no further authorization is performed. It rejects duplicate, expired, retained or busy commands and publishes state and correlated results.  
@@ -87,7 +88,7 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 
 ## 7\. Reliability, Security & Agent Handoff Rules
 
-* **Identity & ACLs:** Each physical or virtual node uses a unique `client_id` and per-client broker credentials/ACLs (e.g., input nodes publish only to their own `.../event` and `.../status`; a code management node publishes credential blocks and its own status and subscribes to its area's validator inventories; each validator subscribes to events and credential blocks and publishes to its own inventory and status, keypad feedback, audit, and `.../cmd/open` topics; actuator nodes subscribe only to `.../cmd/open` and publish to `.../actuator/state`, `.../actuator/result` and `.../status`). Trusted command producer roles may be granted write access to `.../actuator/cmd/open`; no fixed list of validator IDs is maintained by the Actuator.  
+* **Identity & ACLs:** Each physical or virtual node uses a unique `client_id` and per-client broker credentials/ACLs (e.g., input nodes publish to their authorized `.../event` and own `.../status` topics; keypads subscribe to their area's `.../keypad/feedback`; only the configured decision-producing validator role publishes keypad feedback; a code management node publishes credential blocks and its own status and subscribes to its area's validator inventories; each validator subscribes to events and credential blocks and publishes to its own inventory and status, keypad feedback, audit, and `.../cmd/open` topics; actuator nodes subscribe only to `.../cmd/open` and publish to `.../actuator/state`, `.../actuator/result` and `.../status`). Trusted command producer roles may be granted write access to `.../actuator/cmd/open`; no fixed list of validator IDs is maintained by the Actuator.  
 * **Credential-topic ACLs:** Only the configured manager may publish credential blocks for its area. Each authenticated validator may publish only to its own `auth/codes/inventory/<validator_id>` topic, and managers may subscribe only to inventories for their authorized areas. Credential blocks are readable only by authorized validators and inventory reports only by the authorized manager (plus explicitly authorized administrative diagnostics if required). Do not archive credential block contents or inventory digests into ordinary audit logs.  
 * **Replay & stale-command protection:** Open commands are transient (QoS 1, non-retained; no offline command queue). They expire within 5 seconds of their original logical request time. Persist consumed command IDs before a physical action so redelivery or reboot cannot repeat a command during its validity window. Use the normative validation, retention, restart, busy and failure rules in Actuator §4. This is operational duplicate/freshness protection under the trusted-node and synchronized-clock assumptions, not security against forged commands or deliberate replay with new IDs or timestamps.  
 * **Non-blocking & resilient operation:** ESP32 nodes must handle Wi-Fi/MQTT reconnects non-blockingly without stalling local watchdogs; virtual Pi nodes must handle broker restarts cleanly, re-subscribe automatically, and sync retained state.  
