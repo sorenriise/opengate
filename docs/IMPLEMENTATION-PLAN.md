@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.0)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.1)
 
 ## 1. First implementation and future target
 
@@ -16,40 +16,119 @@ Run the three Pi components on the same Pi 5 in the initial deployment, but unde
 
 The full Heltec manager is **not** a v1 firmware deliverable. The future remote hash index, block retrieval and push, LoRa/SX1262 transport and time updates can be introduced without revising the local Validator credential block/inventory mechanism. Do not add provisional LoRa packet formats or remote source dependencies to the v1 stub.
 
-## 2. Proposed implementation baseline
+## 2. Implementation baseline
 
-These are recommended engineering defaults for the first coding pass, not constraints of the MQTT architecture. Confirm before starting implementation; if the project owner chooses an alternative, update this section and use one consistent stack.
+The project uses **C++17 for all first-party application components, portable libraries and native test harnesses**. The MQTT broker is an off-the-shelf Eclipse Mosquitto instance, not an application to implement. Shell scripts and optional development utilities may be used for orchestration; Python is not a deployed application dependency. PlatformIO's own build-tool dependencies are separate from application runtime dependencies.
 
-* **Pi 5:** Raspberry Pi OS 64-bit; Python 3 for the Validator and stub Manager; Paho MQTT client; stdlib JSON, hashlib, zlib, time and filesystem facilities; pytest. Independent systemd services with local JSON configuration as in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md).
+* **Pi 5 / host:** Raspberry Pi OS 64-bit; C++17 for the Validator and stub Code Manager, with the same sources compiled natively on macOS and Linux for development. Use libmosquitto behind a common MQTT interface. Use CMake for the native build and CTest with a pinned C++ unit-test framework (GoogleTest recommended). CMake generates the selected native build system (e.g. Make); an optional Makefile may wrap common CMake commands but must not maintain a second independent source/dependency list. Deploy independent systemd services with local JSON configuration as in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md).
 * **Broker:** Eclipse Mosquitto, MQTT 3.1.1, private listener on TCP 1883, authenticated per-node accounts and ACLs. Host development uses the same protocol/broker with isolated test configuration. Retained status/inventory support plus persistence across normal broker restarts; do not use retained events, feedback, credential provisions, open commands or results. Test a JSON payload of at least 4096 bytes plus topic/protocol overhead; use a default packet limit of at least 16 KiB. No offline application command queues; clean/nonpersistent operational sessions as specified in the node documents. Provision one real broker endpoint for v1; do not interpret endpoint lists as permission to use independently writable brokers.
-* **ESP32:** C++17 application logic, ESP-IDF build system and SDK, board target `esp32c3` for both v1 firmwares. Use SDK platform services for Wi-Fi, mDNS, HTTP, NTP, NVS, watchdog, OTA and MQTT transport with QoS 1 support, and a verified hardware timing peripheral (e.g. RMT) for RF. Shared portable C++ logic with no ESP SDK headers in domain/state modules. Use CMake and CTest (or a pinned C++ test framework) for native tests. Use an `esp32s3` build target only when the future Heltec manager enters scope.
-* **Versions:** Pin the selected tested SDK, compiler, Pi/Python dependencies and broker version in checked-in setup/build instructions and dependency manifests. Do not specify unverified exact SDK versions or GPIO defaults; confirm supported board revisions and available pins during the hardware stage.
+* **ESP32:** Arduino framework for both ESP32-C3 Super Mini firmwares (not a standalone ESP-IDF project). Use Visual Studio Code with the PlatformIO IDE extension, the Espressif32 PlatformIO platform and `framework = arduino`. Each MCU application is its own PlatformIO project with `platformio.ini`, a C++ `src/main.cpp` containing `setup()` and `loop()`, and its verified board environment. Use Arduino platform services for Wi-Fi, scanning, mDNS, HTTP, time synchronization, persistent configuration (Preferences/NVS), watchdog and authenticated OTA. The RF adapter may use Arduino-ESP32's underlying Espressif timing peripherals (e.g. RMT) where necessary to meet the RF timing requirements without blocking. Such adapter code does not change the application framework or leak chip-specific dependencies into the portable core.
+* **Arduino MQTT adapter:** Select and pin an Arduino-compatible MQTT 3.1.1 client that supports QoS 1 **publication and subscription**, LWT, clean sessions, incoming retained-delivery metadata, payloads of at least 4096 bytes plus overhead, reconnect and bounded/nonblocking application behavior. Test duplicate deliveries and retain flags, not merely successful publish calls. PubSubClient alone is unsuitable because it publishes at QoS 0 only. Verify the selected library and its adapter against Mosquitto in M0–M1 before proceeding with firmware integration. Do not silently downgrade QoS or weaken the retained-command rejection and offline-queue rules to fit a library. Handle potentially blocking network work outside keypad/RF timing and watchdog-critical execution.
+* **Versions and language standard:** Pin compatible versions of PlatformIO's Espressif32 platform, Arduino-ESP32 framework/toolchain, third-party libraries, native build dependencies and broker in checked-in manifests/setup instructions. Require C++17 in CMake targets (`CMAKE_CXX_STANDARD=17`, required, with no compiler extensions in portable code) and explicitly configure the PlatformIO environments to use C++17 (e.g. remove the older default `-std` flag using `build_unflags` and set `-std=gnu++17` in `build_flags`). Verify actual compiler flags and a compile-time C++17 check on both targets; do not rely on tool defaults. Select a framework/toolchain combination compatible with C++17. Do not guess exact SDK/library versions or production pin assignments. Confirm the correct ESP32-C3 Super Mini board profile, flash/USB settings and GPIO availability and pin the verified board environment; a custom board definition is acceptable if required. The Heltec ESP32-S3 board environment and LoRa stack are added only when its manager enters scope.
 
-Suggested repository layout (adapt only if a clearer existing structure develops):
+### 2.1. Repository structure: shared libraries and independent projects
 
+Use a monorepo, with a single copy of shared source code and a separate project directory for each deployable component. Do not copy library sources into MCU project directories or maintain a separate host implementation. The planned structure is:
+
+```text
+opengate/
+  README.md
+  CMakeLists.txt                    # root native/host build and test entry
+  opengate.code-workspace           # VS Code workspace, optional convenience
+  docs/
+  libraries/
+    opengate-core/
+      CMakeLists.txt                # portable library target
+      library.json                  # PlatformIO package manifest
+      include/opengate/             # public interfaces, models, role headers
+      src/                          # portable protocol and role logic
+    opengate-posix/
+      CMakeLists.txt                # native platform adapter library
+      include/opengate/posix/
+      src/                          # libmosquitto, files, clock, service helpers
+    opengate-arduino/
+      library.json                  # shared ESP32 Arduino library
+      include/opengate/arduino/
+      src/                          # Wi-Fi, HTTP UI, NVS, MQTT, time, OTA
+  projects/
+    keypad/
+      platformio.ini
+      src/                          # keypad hardware adapter / composition
+        main.cpp
+    actuator/
+      platformio.ini
+      src/                          # RF hardware adapter / composition
+        main.cpp
+    validator/
+      CMakeLists.txt
+      src/main.cpp                  # Validator service entry / composition
+    code-manager/
+      CMakeLists.txt
+      src/main.cpp                  # stub Manager service entry / composition
+    mqtt-broker/
+      mosquitto.conf.example
+      acl.example                   # reference deployment files; no secrets
+  config/
+    examples/                       # placeholder-only node JSON files
+    systemd/                        # installation units
+  tests/
+    fixtures/                       # canonical wire messages, block bytes/hashes
+    unit/                           # C++ tests of shared libraries and logic
+    integration/                    # isolated broker, C++ virtual node harnesses
+    CMakeLists.txt
+  scripts/                          # repeatable build/test/install commands
 ```
-docs/                       # requirements, this plan
-firmware/
-  common/                   # shared ESP provisioning UI, platform adapters
-  core/                     # portable C++ state and protocol logic
-  keypad/                   # ESP-IDF application and board profile
-  actuator/                 # ESP-IDF application and board profile
-pi/
-  common/                   # config, clock, MQTT helpers
-  validator/
-  code_manager/
-config/
-  examples/                 # synthetic/placeholder-only node files
-  broker/                   # reference listener and ACL configuration
-  systemd/                  # installation units
-tests/
-  fixtures/                 # canonical messages, block bytes/hashes
-  unit/                     # Python and C++ host tests
-  integration/              # ephemeral broker, virtual node harnesses
-scripts/                    # repeatable setup/build/test commands
+
+The future Heltec firmware becomes another project (e.g. `projects/code-manager-heltec/` with its own `platformio.ini`). Keep the v1 Pi stub as a host development/reference fixture; the future deployment must still have only one authoritative manager per area. The Heltec can reuse the portable Code Manager logic and Arduino platform library; upstream LoRa and remote-source functionality belong in the future manager module/adapters.
+
+### 2.2. Library and dependency boundaries
+
+* `opengate-core`: shared protocol types, parsing/serialization, credential encoding/validation, CRC/Base64/SHA interfaces or portable implementations, inventory comparison, state machines, configuration schema, command admission, replay-store abstraction and RF schedule building. Place the portable role-specific logic in separate modules within this library so each executable/firmware uses only the roles it needs. Avoid platform-specific headers, filesystem paths, real network clients, GPIOs, Arduino classes, `String`, direct wall-clock access and OS threading in public core interfaces. Use standard C++17 types, explicit errors and bounded resource usage suitable for MCU builds; do not require exceptions or filesystem support in portable code. Implement each wire encoding and validation rule once. Share test vectors across all builds.
+* `opengate-posix`: wraps native transport (libmosquitto), file-backed config/storage, clocks and native service lifecycle. Used by the two Pi projects and host integration harnesses. These services do not directly call each other or share domain state; MQTT remains the only inter-node operational communication.
+* `opengate-arduino`: common ESP32 Arduino platform services and three-tab provisioning UI. Encapsulate Arduino-specific MQTT, Wi-Fi, time, NVS, HTTP, OTA and watchdog code; each MCU's electrical drivers remain in its project if not reusable. Both MCU projects depend on this library and `opengate-core`. Board-specific pins and settings are managed through the existing configuration requirements rather than fixed in source.
+* Both platform libraries depend on the portable core, never the reverse; neither platform library depends on the other. Projects choose the platform adapters and role modules at composition time. Inject a wall clock, monotonic clock, ID generator, MQTT interface, durable storage and GPIO/RF output wherever relevant. Use UTC integer milliseconds for wire timestamps and monotonic durations locally.
+* Share portable JSON and digest/CRC implementations where practical; if platform-backed primitives differ, keep one core contract and verify identical behavior using the same cross-platform fixtures. Do not bring POSIX-only dependencies into MCU builds. Pin external dependency versions, document their licenses, and avoid duplicate or vendored copies of first-party shared sources.
+
+### 2.3. Build and development workflow
+
+**Native (macOS/Linux/Raspberry Pi 5):** root CMake imports the portable and POSIX libraries once using `add_subdirectory` and links them to independent native executables, unit tests and integration harnesses. It must not require Arduino, PlatformIO or attached hardware to build. A developer can build a single component target or all host components. Standard root-level commands to implement and document:
+
+```sh
+cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+cmake --build build/host --parallel
+ctest --test-dir build/host --output-on-failure
 ```
 
-Both platform implementations must test against common wire fixtures, not invent platform-specific variants. Share firmware modules between the two ESP32s; the Pi services may share helpers but not each other's domain state. Inject a wall clock, monotonic clock, ID generator, MQTT interface, durable storage and GPIO/RF output wherever relevant; keep business logic independent of drivers, threads and real time. Use UTC integer milliseconds for wire timestamps and monotonic durations locally.
+For the Pi installation use the same root native build in Release mode and install only the production services and appropriate example/config files. Provide documented CMake targets/install rules (and optional thin Make wrapper). Configure the integration suite to start/stop an isolated local broker, not a deployed broker.
+
+**MCU (VS Code + PlatformIO):** open `projects/keypad` or `projects/actuator` directly as a PlatformIO project in VS Code; a multi-root workspace may expose both projects, native sources and shared libraries without merging the firmware targets. Each project declares its own board environment and includes both in-repository libraries as local linked dependencies using `lib_deps`. Prefer PlatformIO's `symlink://` package mechanism, referencing the original library directories using relative paths or a supported project-directory variable (no developer-specific absolute paths). Each PlatformIO library has a `library.json` manifest with name/version and standard `include/` and `src/` directories. CMake and PlatformIO compile the same core source files. Validate the local links, including rebuilding after a core edit from either MCU project, early in M0.
+
+Illustrative fragment from an MCU project (not a complete, tested board configuration):
+
+```ini
+[env:esp32c3_supermini]
+platform = espressif32
+framework = arduino
+; Select and pin the verified board ID/platform version in M0.
+; Configure C++17 build flags for the selected toolchain.
+lib_deps =
+    symlink://../../libraries/opengate-core
+    symlink://../../libraries/opengate-arduino
+; Pin the chosen Arduino MQTT and any other external dependencies.
+```
+
+Run build-only commands independently of connected devices (from the repository root):
+
+```sh
+pio run -d projects/keypad
+pio run -d projects/actuator
+```
+
+Open the relevant PlatformIO project and use Build, Upload, and Serial Monitor in VS Code, or the equivalent CLI instructions (e.g. `pio run -d projects/keypad -t upload` for an explicitly selected, connected keypad). Verify board and port before uploading; do not automatically flash or energize an actuator as part of a normal build or test. Verify serial settings and monitor command on the actual boards. Runtime provisioning remains through the shared configuration UI, not build flags.
+
+Implementation references: [PlatformIO library packaging](https://docs.platformio.org/en/latest/librarymanager/creating.html), [local linked packages](https://docs.platformio.org/en/latest/core/userguide/pkg/cmd_install.html#local-folder), [build flags](https://docs.platformio.org/en/latest/projectconf/sections/env/options/build/build_flags.html), and [PubSubClient's publish limitations](https://github.com/knolleary/pubsubclient#limitations).
+
+Keep generated native build directories, PlatformIO `.pio/` directories, per-developer editor settings, local configuration/secrets and device-specific upload-port overrides out of version control. Provide checked-in, path-portable workspace/build settings, not machine-specific paths. Document the exact commands and versions in the README during M0. The directory tree and command examples specify the desired implementation deliverables; they are not claims that the code or builds already exist.
 
 ## 3. Implementation milestones (in dependency order)
 
@@ -57,15 +136,15 @@ Both platform implementations must test against common wire fixtures, not invent
 
 * Freeze the six node/architecture requirement documents and [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) for the first build. Mark deferred features explicitly; do not invent undocumented wire fields or change the meaning of an existing topic.
 * Before implementing affected portions, settle remaining protocol details (exact audit record fields and treatment of submitted codes, deterministic duplicate-code matching, actuator/state exact values and transitions). Add a dedicated broker requirements document or extend the architecture with a normative per-role ACL matrix, listener configuration and restart semantics if needed; the baseline in §2 is the deployment starting point. These are specification tasks, not reasons to postpone unrelated pure-logic work.
-* Set up repeatable macOS/Linux development instructions; build/test shell entry points, Python environment and native C++ target. Document supported platforms and exact dependency versions after verification.
+* Set up repeatable macOS/Linux C++17 development instructions; create root CMake/CTest build, portable library targets, two native application targets, and separate Arduino/PlatformIO MCU project skeletons. Verify C++17 compiler settings, local linked-library builds after a shared-source edit, board/toolchain selection and Arduino MQTT library capabilities. Document supported platforms and exact dependency versions after verification.
 * Implement common fixture files with canonical block 0 bytes, empty block, CRC/SHA values, valid and invalid event/feedback/open/result/inventory messages and timestamp-boundary examples taken from requirements. Use only synthetic codes, RF disabled.
 
-**Exit:** clean checkout runs the host test entry point on macOS and Linux (or clearly report an untested host); fixture validity independently checked. No production dependencies on real credentials, network or hardware.
+**Exit:** clean checkout runs the CMake/CTest host test entry point on macOS and Linux (or clearly report an untested host); both Arduino/PlatformIO project skeletons compile in C++17 using the same local core sources, and fixture validity is independently checked. Report any unobtainable toolchain as a blocker; no upload or connected hardware required for this gate. No production dependencies on real credentials, network or hardware.
 
 ### M1 — Local broker and service/configuration foundation
 
 * Run an isolated Mosquitto broker for integration tests with generated test credentials, explicit per-area/per-role ACLs and a temporary state directory. Configure production listener access, non-anonymous accounts and persistence. Restrict tests to loopback/isolated test network; never connect automated tests to deployed equipment.
-* Implement the Pi file config parser, logging with secret redaction, clock/readiness, status/LWT and reconnect lifecycle. Implement the portable ESP configuration model with native host validation tests; no web UI or hardware prerequisites yet.
+* Implement a common C++ configuration model and validation, portable MQTT interface and native libmosquitto adapter, Pi file config reader, logging with secret redaction, clock/readiness, status/LWT and reconnect lifecycle. Validate the Arduino MQTT adapter against the same message constraints, using a supported test environment or target bench if necessary, without gate hardware. Test the shared configuration model natively; no web UI or physical keypad/RF prerequisites yet.
 * Test authenticated connections, denied anonymous/cross-area/unauthorized publication, per-validator inventory ownership, 4096-byte inventory, MQTT QoS/retention, reconnect behavior, and no delivery of stale operational messages from an offline application queue.
 
 **Exit:** broker harness and configuration tests pass; sample Pi service files, broker install instructions and repeatable startup/shutdown documented.
@@ -88,9 +167,9 @@ Both platform implementations must test against common wire fixtures, not invent
 
 ### M4 — Common ESP32 platform and provisioning
 
-* Bring up the shared SDK layer for ESP32-C3: configuration NVS, station connection, ranked Wi-Fi scanning, broker failover, NTP, mDNS, watchdog, authenticated OTA and HTTP interface.
+* Bring up the shared Arduino/PlatformIO library for ESP32-C3: configuration NVS, station connection, ranked Wi-Fi scanning, broker failover, NTP, mDNS, watchdog, authenticated OTA and HTTP interface.
 * Deliver first-boot/recovery SoftAP at `http://192.168.1.1/`, plus normal station UI at `http://<mdns_name>.local/` with Overview, Wi-Fi Scan and Configuration tabs. Follow [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) and [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) including protected setup, recovery, save/reboot, validation and secret handling. Do not add a web gate-open action.
-* Native tests cover configuration/state logic; build both target firmware applications. On a real ESP32-C3 Super Mini verify provisioning from blank flash, AP scan, persistence, wrong Wi-Fi recovery, mDNS page, reset/reconnect, OTA and watchdog.
+* Native CMake/CTest tests cover configuration/state logic; use PlatformIO to build both independent Arduino firmware projects against the same portable core. On a real ESP32-C3 Super Mini verify provisioning from blank flash, AP scan, persistence, wrong Wi-Fi recovery, mDNS page, reset/reconnect, OTA and watchdog.
 
 **Exit:** a blank ESP32 can be configured without modifying or rebuilding firmware; same UI is accessible after commissioning; valid configuration survives power cycling; invalid/recovery/OTA conditions do not cause unintended actuation. Report hardware results separately from native tests.
 
@@ -101,12 +180,12 @@ Both platform implementations must test against common wire fixtures, not invent
 * Actuator: use timing peripheral/driver with portable schedule, durable consumed-ID storage, safe LOW during boot/reset/recovery, no retry/resume on crash or disconnect. Validate timing with logic analyzer or oscilloscope; default RF schedule is 330000 µs. Verify the actual transmitter frequency and receiver compatibility. Initial tests use an isolated bench with no live gate connected; no automatic gate actuation during firmware start/update.
 * Pi 5: install and start Mosquitto plus Validator and Manager systemd services using real installation config (synthetic codes in a test deployment only); verify persistence, time synchronization and automatic recovery after restart.
 
-**Exit:** firmware builds, documented electrical checks and hardware requirement tests pass on actual devices; Pi services operate reliably on target. Unmeasured RF/electrical behaviors remain open, not claimed as verified.
+**Exit:** both PlatformIO firmware builds, documented electrical checks and hardware requirement tests pass on actual devices; Pi CMake-built services operate reliably on target. Unmeasured RF/electrical behaviors remain open, not claimed as verified.
 
 ### M6 — Integrated bench acceptance and handoff
 
 * On the dedicated test network use the Pi 5 and two ESP32-C3 Super Minis together. Exercise accepted/rejected input, two-second feedback, expiry and duplicate suppression, correct RF timing, credential recovery and node/broker outage/reboot. Confirm status/diagnostics and configuration recovery, with no physical actuation in failure cases. Test on an isolated receiver or equivalent RF bench before any live gate receiver test.
-* Capture test results, firmware/build identifiers, versions, known limitations and logs with secrets removed. Supply install/provision/recovery instructions and independent command-line instructions for unit tests, ephemeral broker integration tests, firmware builds and hardware checks.
+* Capture test results, firmware/build identifiers, versions, known limitations and logs with secrets removed. Supply install/provision/recovery instructions and independent command-line instructions for CMake/CTest unit tests, ephemeral broker integration tests, PlatformIO firmware builds, deliberate VS Code/PlatformIO upload and serial monitoring, and hardware checks.
 * A real HOA installation requires replacement of synthetic fixture credentials with an appropriate production credential source, confirmation of RF configuration, and supervised commissioning under the gate operator's safety requirements. V1 stub is a development/bench system, not a production credential source. Do not enable a live gate merely because simulated software tests pass.
 
 **Exit:** all automated host and target build tests pass, bench checks completed or explicitly marked blocked, and all mandatory per-node tests accounted for. Final live commissioning is separate from coding-agent completion.
