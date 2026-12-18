@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.0)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.1)
 
 ## 1\. Purpose & Architectural Role
 
@@ -61,12 +61,14 @@ All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/
 ```json
 {
   "event_id": "<unique-id>",
-  "timestamp": "<iso8601-or-epoch-timestamp>",
+  "timestamp": 1766016000000,
   "node_id": "<keypad-node-id>",
   "type": "keypad",
   "code": "<4-to-6-digit-string>"
 }
 ```
+
+The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NTP-synchronized wall clock at submission time, per [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6. The `code` remains a string, preserving original length and leading zeroes.
 
 * **Node Status (`retain: true`):**  
   * **Topic:** `hoa/gate/<area>/<node_id>/status`  
