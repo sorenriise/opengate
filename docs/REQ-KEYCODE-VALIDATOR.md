@@ -1,8 +1,10 @@
-# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.1)
+# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.3)
 
 ## 1\. Purpose & Architectural Role
 
 This document specifies the requirements for a **Keycode Validator Node** within the HOA Gate Access Architecture. It may run as a physical ESP32 node or as a virtual/software node on the Raspberry Pi.
+
+The Validator consumes authoritative full-block provisions from the local Code Manager, persists valid replacements, and periodically publishes the hashes of the blocks actually installed. It does not retrieve credentials from external sources, interpret the future remote index, or perform LoRa synchronization. It makes decisions using the currently installed local table without requiring the manager to be online or an entire credential snapshot to be synchronized.
 
 The node subscribes to keypad submission events, validates the entered code against a locally cached set of packed code blocks, publishes keypad feedback (`accepted` / `rejected`), issues gate-open commands on valid matches, and publishes an audit record for every decision.
 
@@ -38,65 +40,91 @@ Pack a valid entry as `(entry_meta << 22) | (length_flag << 20) | code_value`, c
 | `111222` | 2 | 3 | `00B1B276` | `00 B1 B2 76` |
 | Unused | 0 | 0 | `00000000` | `00 00 00 00` |
 
-For the stub Block 0, place the two non-unused entries above in slots 0 and 1 respectively and fill slots 2–49 with zero words. The resulting block is 200 bytes and its CRC-32 checksum (defined in §3) is `3b90b063`.
+For the stub Block 0, place the two non-unused entries above in slots 0 and 1 respectively and fill slots 2–49 with zero words. The resulting block is 200 bytes and its CRC-32 checksum (defined in §3) is `3b90b063`. These are Code Manager test fixtures; the Validator itself must accept any valid provisioned entries according to the wire contract and must not hardcode either the stub codes or the number of occupied blocks.
 
 ---
 
-## 3\. Code Block Synchronization & Updates
+## 3\. Code Block Provisioning, Persistence & Reconciliation
 
 ### 3.1. Canonical block message
 
-The only full-block update topic for v1 is `hoa/gate/<area>/auth/codes/block`. Each message is a UTF-8 JSON object with the following required fields:
+The only full-block update topic for v1 is `hoa/gate/<area>/auth/codes/block`. The configured Code Manager is the sole authorized publisher for the area. Each message is a UTF-8 JSON object with the following required fields:
 
 | Field | Type and meaning |
 | --- | --- |
 | `update_id` | Nonempty string; unique logical publication ID |
 | `timestamp` | Integer; UTC Unix epoch milliseconds |
 | `source_node_id` | Nonempty string identifying the Code Manager |
-| `version` | Nonempty string identifying the credential snapshot; a manager must not reuse a version for different credential data |
-| `block_index` | Integer 0–49 inclusive; the v1 stub publishes only 0 |
+| `version` | Nonempty opaque source revision string; a manager must not reuse the same version and block index for different bytes. Informational for the Validator; no whole-table version match is required. |
+| `block_index` | Integer 0–49 inclusive |
 | `encoding` | String, exactly `"base64"` |
 | `payload_200b` | String, standard RFC 4648 Base64 with padding, no whitespace; decodes to exactly 200 bytes (268 encoded characters) |
 | `checksum` | String of exactly eight lowercase hexadecimal digits: CRC-32/ISO-HDLC of the 200 decoded bytes |
 
-CRC-32 parameters: width 32, polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial value `0xFFFFFFFF`, reflected input/output, final XOR `0xFFFFFFFF`. Check vector: ASCII `123456789` produces `cbf43926`. The checksum detects data corruption; it is not an authentication mechanism. Authorization of the publisher is enforced by the broker ACLs.
+CRC-32 parameters: width 32, polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial value `0xFFFFFFFF`, reflected input/output, final XOR `0xFFFFFFFF`. Check vector: ASCII `123456789` produces `cbf43926`. The checksum detects data corruption; it is not authentication. Publisher authorization is enforced by broker ACLs.
 
-Reject malformed JSON, missing required fields, incorrect field types/values, out-of-range indices, invalid or noncanonical Base64, decoded lengths other than 200, checksum mismatches, or malformed entries. Do not mutate any installed blocks when a message is rejected. A valid block represents replacement of all 50 slots; stage it without modifying the active table and install it only according to the snapshot activation rules in §3.2. Never patch slots individually. Do not accept `block_number`, `auth/codes/update`, raw binary, or hex as alternate block contracts in v1.
+Messages use QoS 1 and MUST NOT be retained. The Validator subscribes at QoS 1, rejecting retained block messages delivered on subscription (including any legacy retained data). Reject malformed JSON, missing required fields, incorrect field types/values, out-of-range indices, invalid or noncanonical Base64, decoded lengths other than 200, checksum mismatches, or malformed entries. Do not mutate installed blocks when a message is rejected. Do not accept `block_number`, `auth/codes/update`, raw binary, or hex as alternate block contracts in v1.
 
-### 3.2. Single-block stub snapshot
+### 3.2. Act on the provisioned local table
 
-The current Code Manager is the stub in [REQ-CODE-MANAGER.md](REQ-CODE-MANAGER.md). It is the sole publisher of credential data for its configured area. For this phase, the complete snapshot comprises Block 0 plus the following required metadata object on `hoa/gate/<area>/auth/codes/state`:
+The Validator owns a logical table of exactly 50 indexed blocks, each 200 bytes. An unprovisioned block is logically 200 zero bytes; all its entries are unused. There is no knowledge of how many blocks a particular Code Manager intends to populate.
+
+For every well-formed authorized block update:
+
+1. Validate the message and decode/check all 200 bytes using §§2 and 3.1.
+2. If the bytes equal the active block at that index, the operation is an idempotent no-op; do not rewrite persistent storage or trigger an additional inventory report.
+3. Otherwise atomically commit all 200 bytes and their integrity checksum to nonvolatile storage, then make that block active. A concurrent validation sees the entire previous block or the entire new block, never a partial copy. On persistence failure keep the previous active block and report the fault locally; do not claim that the new bytes are installed.
+4. An explicit all-zero block clears exactly that index; it is a normal block replacement and is handled identically.
+
+On boot, restore the last committed integrity-checked block at each index. Missing, unreadable, checksum-invalid or malformed stored blocks are treated as 200 zero bytes. An unprovisioned block is normal; an unreadable, corrupt or malformed previously provisioned block must be reported as a local storage fault. A power failure during replacement must leave a complete valid old or new block, or an unavailable block treated as empty. Persisted valid blocks are ready for validation as soon as local recovery completes; no manager handshake, snapshot version, manifest, or MQTT metadata is required. Reconnect does not clear the table or disable validation solely because reconciliation is pending. A Validator never authorizes from an uninstalled or corrupt block.
+
+V1 applies independently delivered blocks in receive order; the stub publishes immutable desired bytes for each index and repeats those same bytes when repairing it. Defining ordering of competing/reordered revisions, group-atomic changes across blocks, and maximum propagation latency for security-sensitive revocation belongs to a future dynamic Code Manager specification. A block accepted later replaces an earlier one; the current revision string and hash report alone are not replay protection for future dynamic credential provisioning.
+
+### 3.3. Validator inventory publication
+
+Publish the actual active block hashes on `hoa/gate/<area>/auth/codes/inventory/<validator_id>` at QoS 1, retained. The topic suffix is the configured Validator node ID (one topic level, unique within the area; 1–64 ASCII letters, digits, underscores or hyphens). The message is a UTF-8 JSON object with required fields:
 
 | Field | Type and meaning |
 | --- | --- |
 | `timestamp` | Integer; UTC Unix epoch milliseconds |
-| `source_node_id` | Nonempty string; same manager identity as Block 0 |
-| `version` | String; `"stub-v0.1"` for the specified fixture |
-| `block_count` | Integer; exactly 1 |
-| `code_count` | Integer; exactly 2 |
-| `block_checksum` | String; the checksum of Block 0 (same format as `checksum`) |
+| `validator_id` | Nonempty string; must equal the topic suffix |
+| `block_sha256` | Array of exactly 50 strings, element at position i describes active block i; each string is the full SHA-256 digest encoded as exactly 64 lowercase hexadecimal digits |
 
-The manager publishes both objects with QoS 1 and `retain: true` on connect/reconnect. The validator subscribes at QoS 1 to both topics and handles their arrival in either order.
+Calculate each digest over exactly the canonical 200 raw bytes of the installed block, not Base64 text, JSON, timestamps, a CRC, or source revision. Hash even empty blocks as 200 zero bytes. Do not reuse a digest supplied by the manager; cache locally computed digests if desired and update them only when the corresponding installed bytes actually change. Construct each report from a consistent view of the local table's installed hashes. Configure the MQTT clients and broker to accept an inventory message with at least a 4096-byte JSON payload plus MQTT topic and protocol overhead; do not assume the small credential-block message size also accommodates inventories.
 
-On startup or reconnect, the validator must not authorize until it has a valid Block 0 and metadata for that connection with matching source identity, version and checksum, and whose occupied-slot count matches `code_count`. Versions are opaque equality identifiers, not timestamps or sequence numbers. Repeated identical snapshot messages are idempotent; message timestamps and update IDs may differ on republication. An inconsistent pair or any block index other than 0 must not activate a stub snapshot. During initialization/synchronization, reject keypad submissions without issuing an open command.
+Test vectors for the inventory:
 
-Upon verification, install Block 0 and clear Blocks 1–49 as a single atomic activation of the stub snapshot. Persist the active table and snapshot identity across restarts (non-volatile storage on ESP32 or disk on Pi); an unprovisioned validator starts with empty entries. Recovery of a persisted table does not remove the requirement to verify the current retained snapshot before authorizing.
+| Logical block | SHA-256 (lowercase hex) |
+| --- | --- |
+| Stub Block 0 from §2 | `9f3e44e08165fab59a912d82bbad02858bfdc038125950ca6cdf508f35371bb0` |
+| Empty block (200 zero bytes) | `6d9c54dee5660c46886f32d80e57e9dd0ffa57ee0cd2a762b036d9c8e0c3a33a` |
 
-This is deliberately a single-block bootstrap contract: MQTT retains only the latest message on an exact topic. The general block format supports indices 0–49, but the retained single-topic stub transport is not a multi-block synchronization protocol. Version ordering, removal/revocation, recovery of multiple blocks, and LoRa transfer are deferred until a future credential-manager specification defines them. They must not be improvised by the v1 coding agent.
+Report scheduling:
+* Publish immediately on each MQTT connect/reconnect **after local recovery is complete and the credential-block subscription is active**, so the manager can respond with corrections. The first report reflects whatever valid blocks have been restored, including an all-empty table if this is first boot.
+* Publish periodically, every 30 minutes (1,800,000 ms), using an injectable monotonic elapsed-time clock. Keep scheduling nonblocking. A report on reconnect begins a new periodic interval; periodic publication does not require any changes.
+* After one or more actual block installations, publish a refreshed inventory within 5 seconds of the first change since the last report (coalesce further changes in that window). A periodic report in the same window may satisfy this requirement. Identical block messages do not themselves trigger another report. If disconnected, do not queue obsolete inventories; report the then-current table on reconnect.
+
+A retained report is only a record of a Validator's last advertised state, not proof of liveness; node status is separate. An inventory is not an authorization message and must not contain raw codes. Restrict inventory access to the authorized Code Manager for the area and do not write digests to ordinary audit logs; hashes are for equality checking, not authentication or confidentiality.
+
+### 3.4. Reconciliation and scope boundary
+
+The Code Manager compares the reported digests with its desired blocks and publishes a complete replacement message for each differing index (see [REQ-CODE-MANAGER.md](REQ-CODE-MANAGER.md) §3). All validators in an area may receive those same blocks. The Validator does not request a remote block, compare upstream generations, inspect a Merkle/index block, or infer missing credentials from a report; it accepts or rejects each provision on its own merits. The Validator may be temporarily behind the manager during recovery, and continues using the valid blocks actually installed. The inventory mechanism provides eventual reconciliation when both nodes and MQTT communication are available, not a lease or guarantee of instantaneous revocation.
+
+Only the local push/inventory mechanism is required in v1. The future Code Manager may fetch a compact index containing partial SHA digests of remote blocks, receive push notifications or changed content from the remote source, and download changed full blocks. The remote hash truncation, index layout, authentication, transport, retry, and revision semantics are intentionally unspecified here. The local MQTT inventory uses full SHA-256 and is independent of remote index representation. The previous single-block retained `auth/codes/state` bootstrap is not used or subscribed to by the Validator.
 
 ---
 
 ## 4\. Validation & Decision Flow
 
 1. Subscribe to `hoa/gate/<area>/keypad/event`.  
-2. Require a synchronized active snapshot per §3. Validate the incoming `code` per §2; keep its original length and numeric value.  
+2. Require local block recovery to have completed per §3.2; no whole-table synchronization or confirmation is required. Validate the incoming `code` per §2; keep its original length and numeric value. Before matching, reject malformed IDs/timestamps or a stale/future event: require `event_id` to satisfy the command ID constraints, a valid UTC timestamp, current synchronized time strictly before event timestamp + 5000 ms, and event timestamp no more than 1000 ms ahead of current time.  
 3. Search loaded blocks (`0`–`49`), skipping unused/sentinel slots and matching both length and numeric value.  
-4. **On match (valid):**  
+4. **On a match with a fresh, well-formed event and active MQTT connection (valid):**  
    * Publish feedback to `hoa/gate/<area>/keypad/feedback` (`"accepted"` / structured equivalent).  
-   * Publish open command to `hoa/gate/<area>/actuator/cmd/open` with all fields from §5, including `cmd_id`, `source_event_id`, `validator_id`, `reason`, `issued_at`, and short `expires_at` (UTC Unix epoch milliseconds).  
+   * Publish the open command to `hoa/gate/<area>/actuator/cmd/open` according to the normative contract in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4. For the same logical event, set both `cmd_id` and `source_event_id` to the original globally unique keypad `event_id`; set `issued_at` to the event's UTC epoch-millisecond `timestamp` and `expires_at` to that timestamp + 5000 ms. Use the configured Validator node ID in `validator_id` and `reason = "keycode_match"`. Do not refresh those IDs or times on duplicate processing/retries. Recheck the deadline before publishing; a previously accepted credential is not evidence of successful RF transmission. Never queue an open command for submission after reconnect.  
    * Publish audit log record to `hoa/gate/<area>/audit/keycode`.  
-5. **On no match, invalid payload, or incomplete credential synchronization (rejected):**  
-   * Publish feedback to `hoa/gate/<area>/keypad/feedback` (`"rejected"` / structured equivalent).  
+5. **On no match, invalid or stale payload, unavailable MQTT/clock, or local table recovery not yet complete (rejected):**  
+   * Publish feedback to `hoa/gate/<area>/keypad/feedback` (`"rejected"` / structured equivalent) when connectivity and timestamping permit.  
    * Do **not** publish to `actuator/cmd/open`.  
    * Publish audit log record to `hoa/gate/<area>/audit/keycode`.
 
@@ -106,12 +134,13 @@ This is deliberately a single-block bootstrap contract: MQTT retains only the la
 
 * **Subscribed Events:**  
   * `hoa/gate/<area>/keypad/event` — `{ event_id, timestamp, node_id, type: "keypad", code }`  
-  * `hoa/gate/<area>/auth/codes/block` — Required full-block contract in §3.1, QoS 1; retained for the v1 stub.  
-  * `hoa/gate/<area>/auth/codes/state` — Required snapshot metadata contract in §3.2, QoS 1, retained.  
+  * `hoa/gate/<area>/auth/codes/block` — Required full-block contract in §3.1, QoS 1, not retained.  
+* **Published credential inventory:**  
+  * `hoa/gate/<area>/auth/codes/inventory/<validator_id>` — `{ timestamp, validator_id, block_sha256 }`, QoS 1, retained; see §3.3.  
 * **Published Feedback:**  
   * `hoa/gate/<area>/keypad/feedback` — `{ event_id, node_id, status: "accepted" | "rejected", reason, timestamp }`  
 * **Published Gate Command (valid only):**  
-  * `hoa/gate/<area>/actuator/cmd/open` — `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`  
+  * `hoa/gate/<area>/actuator/cmd/open` — `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`, QoS 1, not retained; clean/nonpersistent command session and no offline command queue per Actuator §4.  
 * **Published Audit Record (all decisions):**  
   * `hoa/gate/<area>/audit/keycode` — `{ event_id, timestamp, code, decision: "accepted" | "rejected", block_index, entry_meta, validator_id }`  
 * **Node Status (`retain: true`):**  
@@ -126,9 +155,10 @@ Per the architecture's testing mandate, the coding agent must implement and run 
 * **Unit tests (host-runnable):**  
   * Exact masks, shifts, big-endian encoding, and all vectors from §2; cover all three length flags, leading zeroes, identical numeric values with different lengths, zero and maximum values, metadata boundaries, unused slots, and malformed words.  
   * Full-block decoding and replacement (200-byte / 50-entry blocks, `0`–`49` bounds, 2,500-slot capacity, strict field types, invalid Base64/length/index/checksum rejection, CRC check vectors). A rejected block must not modify the installed table.  
-  * Stub snapshot activation for both arrival orders, repeated identical messages, inconsistent source/version/checksum/count, startup before either message, stale persisted Blocks 1–49 cleared on activation, and offline/reconnect synchronization.  
-  * Validation outcomes (match → feedback \+ `cmd/open` \+ audit; miss/malformed → feedback only \+ audit, never `cmd/open`).  
+  * Independently install any index (including 0 and 49) without waiting for metadata; verify that other blocks remain unchanged. Test explicit all-zero replacements, duplicates that do not rewrite storage or trigger extra reports, persistence failure/power interruption, reboot recovery, and empty treatment of missing/corrupt blocks.  
+  * SHA-256 test vectors from §3.3; verify all 50 hashes in index order, hashes of the stored raw bytes and zero blocks, updated digest only after successful installation, report schema and exact scheduling (connect, monotonic 30-minute interval, coalesced reports within 5 seconds after changes, and reconnect with current rather than obsolete inventory).  
+  * Validation outcomes (fresh match → feedback + `cmd/open` + audit; miss/malformed/stale → feedback + audit, never `cmd/open`). Verify exact command ID/time derivation from the original keypad event; duplicate event processing or two trusted validators processing the same event must not produce a new logical command ID or refreshed expiry. Test exact 5-second expiry and 1-second future-skew boundaries, invalid timestamps/IDs, and broker loss with no queued open command.  
 * **Integration tests:**  
-  * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and reconnect/retained-state sync. Start the manager before the validator to verify late-subscriber bootstrap; reverse startup order and repeat after validator restart. Verify that a keypad submission before synchronization never produces `cmd/open`.  
+  * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and inventory reconciliation. Start the manager before the validator and vice versa; verify an initially empty Validator obtains Block 0, preloaded unmatched blocks (including nonzero indices) are repaired, invalid/retained block messages do not overwrite installed blocks, and failed/missed transfers are repaired at the next report. Restart either service or the broker and check recovery. Verify valid persisted codes remain usable with the manager offline or during reconciliation, while empty/corrupt/unprovisioned blocks never produce a match. Verify inventory ACL isolation across validators and areas.  
 * **Runtime / bench checks:**  
   * Verify memory/flash budget and persistence on ESP32 (if deployed on MCU) or systemd/restart recovery and ACL enforcement on Raspberry Pi.
