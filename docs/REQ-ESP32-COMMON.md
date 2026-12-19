@@ -14,7 +14,8 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 * **Candidate Lists:** Configuration stores an ordered/indexed list of valid **Wi-Fi SSIDs** (with corresponding credentials) and a list of candidate **MQTT broker IP addresses** (with port).  
 * **RSSI-Based AP Selection:**  
   * Perform a Wi-Fi scan and rank candidate APs by **strongest RSSI first**.  
-  * When multiple APs share the same SSID (multi-AP roaming/mesh), attempt the AP with the strongest RSSI first before falling back.  
+  * When multiple APs share the same SSID (multi-AP roaming/mesh), attempt the AP with the strongest RSSI first before falling back.
+  * Re-scan SSIDs every 120 seconds, and switch AP if it is 10 db stronger than the current AP.
 * **Failure Recovery:**  
   * If AP association/connection fails across the candidate set, the Wi-Fi layer must **restart and re-initialize** (non-blocking backoff \+ clean re-init) rather than hanging indefinitely.  
   * MQTT reconnection must also be non-blocking and cycle through the configured broker IP list if a host is unreachable.
