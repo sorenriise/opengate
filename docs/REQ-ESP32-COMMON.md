@@ -14,7 +14,8 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 * **Candidate Lists:** Configuration stores an ordered/indexed list of valid **Wi-Fi SSIDs** (with corresponding credentials) and a list of candidate **MQTT broker IP addresses** (with port).  
 * **RSSI-Based AP Selection:**  
   * Perform a Wi-Fi scan and rank candidate APs by **strongest RSSI first**.  
-  * When multiple APs share the same SSID (multi-AP roaming/mesh), attempt the AP with the strongest RSSI first before falling back.  
+  * When multiple APs share the same SSID (multi-AP roaming/mesh), attempt the AP with the strongest RSSI first before falling back.
+  * Re-scan SSIDs every 120 seconds, and switch AP if it is 10 db stronger than the current AP.
 * **Failure Recovery:**  
   * If AP association/connection fails across the candidate set, the Wi-Fi layer must **restart and re-initialize** (non-blocking backoff \+ clean re-init) rather than hanging indefinitely.  
   * MQTT reconnection must also be non-blocking and cycle through the configured broker IP list if a host is unreachable.
@@ -34,8 +35,8 @@ The local configuration interface is common to all ESP32 firmware, with role-spe
 
 ### 4.1. First boot and recovery
 
-* If there is no valid committed configuration, start a password-protected SoftAP named `OpenGate-<device-suffix>`, where the suffix is stable and unique among installed devices. Serve DHCP on `192.168.1.0/24` and HTTP on the fixed address **`http://192.168.1.1/`** (port 80). Direct navigation must work; automatic captive-portal redirection is optional.
-* Generate a unique per-device setup AP password (at least 16 random printable alphanumeric characters); persist it independently of the operating configuration. Expose it only through a physically accessible USB/serial setup/recovery procedure, not over MQTT, HTTP diagnostics or ordinary logs. Setup is authorized by possession of this AP password; no shared factory password or open AP.
+* If there is no valid committed configuration, start a password-protected SoftAP named `OpenGate-<device-suffix>`, where the suffix is a mac address of installed devices. Serve DHCP on `192.168.1.0/24` and HTTP on the fixed address **`http://192.168.1.1/`** (port 80). Direct navigation must work; automatic captive-portal redirection is optional.
+* GUse 12345678 as the initial default SoftAP SSID password and allow the administrator to change incase future recovery mode is enabled.
 * While uninitialized or explicitly in setup/recovery, disable operational event/command processing and OTA; the actuator's RF output must remain LOW. The web UI must remain usable without Internet, NTP, or a broker. Wi-Fi scans must work while the setup AP serves the UI; use asynchronous scanning with AP/station capability as needed, without blocking the HTTP server or watchdog.
 * Save and reboot into station mode as prescribed in §4.3. Once configured, normally disable the setup AP and serve the same UI on the station IP/mDNS name per §3. All three tabs remain available in normal operation.
 * A configured unit that cannot obtain a station IP from any candidate for 120 consecutive seconds after boot or loss of association must enter the protected recovery AP mode, preserving the last committed configuration. Reattempt station connection with backoff while offering recovery; after a station IP is successfully obtained, stop the AP before enabling operational MQTT traffic and return to normal operation. If the candidate LAN overlaps the setup subnet, do not attempt to serve/route normal LAN traffic across conflicting AP and station subnets; stop the AP before enabling station services. Broker unavailability or NTP failure alone does not start a recovery AP. Support a documented USB/serial command to force setup even if Wi-Fi is available; forced setup remains in effect until an explicit save/reboot or exit/reboot. A physical USB/serial recovery command may reset administrative credentials if necessary; it must not clear actuator consumed IDs or credential stores.
