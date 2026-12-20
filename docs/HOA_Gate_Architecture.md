@@ -1,4 +1,4 @@
-# HOA Gate Access Architecture (v1.9)
+# HOA Gate Access Architecture (v1.10)
 
 ## 1\. Purpose & Scope
 
@@ -62,7 +62,7 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
   * `hoa/gate/main/log/<node_id>` — structured operational diagnostic objects (boot, errors, recovery, etc.), publishable by each node on its own topic. `timestamp` may be omitted if UTC time is unavailable; see [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. The logger subscribes only as configured; it adds its configured `site` to the persisted JSON object if absent.  
 * **System State & Health (`retain: true`):**  
   * `hoa/gate/main/<node>/status` — LWT/heartbeat (`online` / `offline`) for both physical ESP32s and virtual Pi nodes  
-  * `hoa/gate/main/actuator/state` — Actuator feedback (e.g., `idle`, `pulsed`, `fault`)  
+  * `hoa/gate/main/actuator/state` — Actuator operational state, JSON `{ state, cmd_id, reason, timestamp }` with `state` one of `idle`, `transmitting`, `not_ready`, `fault`; see [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4.4  
   * `hoa/gate/main/gate/position` — Physical gate sensor state (`open` / `closed`, if fitted)  
   * `hoa/gate/main/system/state` — Published by the State Update node with current gate status, `last_opened_at`, and aggregated node health
 

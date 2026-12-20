@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.3)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.4)
 
 ## 1. Scope
 
@@ -46,10 +46,11 @@ Both ESP32-C3 Super Mini projects inherit these settings in addition to §2.1. T
 | `ntp_servers` | Ordered array of strings | Installer supplied | `["pool.ntp.org"]` | 1–3 valid hostnames or IPv4 addresses; reachable in the v1 deployment. No hardcoded site dependency. |
 | `web_admin_password` | Secret string | Installer supplied | `"REPLACE_WEB_PASSWORD"` | 12–64 printable ASCII characters; required at first provisioning, distinct from OTA and broker credentials. |
 | `ota_password` | Secret string | Installer supplied | `"REPLACE_OTA_PASSWORD"` | 12–64 printable ASCII characters; required at first provisioning, distinct from administration and broker credentials. |
+| `setup_ap_password` | Secret string | `12345678` | `"12345678"` | 8–63 printable ASCII characters (WPA2 passphrase). Protects the setup/recovery AP; masked and kept when left unchanged like other secrets. Reset to the default by the USB/serial recovery command. |
 
 Select matching scanned BSSIDs by strongest RSSI, then candidate list order for ties. Attempt manual SSID candidates not found in scan as fallback.
 
-The setup AP name/address and device-generated AP password (§6.2) are bootstrap settings managed by the common ESP32 layer, separate from the site's Wi-Fi candidates. They are not editable in the normal UI. The Configuration tab displays all applicable editable fields, actual defaults where defined, and sample values as help text or input placeholders for unfilled installer-supplied fields. Show examples for array shapes and numeric formats; secret examples are nonsecret placeholder/help text only, never an actual prefilled password or working key. An unfilled required field must remain unconfigured until a valid value is entered or explicitly confirmed. Do not persist or transmit placeholder credentials or the synthetic RF example automatically. Never return existing secret values in the page or HTTP responses. Each password field supports “unchanged” only when a saved value exists, or deliberate replacement. Editing/reordering candidate rows must preserve passwords by candidate identity rather than transfer a password to a different SSID.
+The setup AP name/address (§6.2) is a bootstrap setting managed by the common ESP32 layer, separate from the site's Wi-Fi candidates, and is not editable. The setup AP password is editable as `setup_ap_password`; before first configuration the shared default applies. The Configuration tab displays all applicable editable fields, actual defaults where defined, and sample values as help text or input placeholders for unfilled installer-supplied fields. Show examples for array shapes and numeric formats; secret examples are nonsecret placeholder/help text only, never an actual prefilled password or working key. An unfilled required field must remain unconfigured until a valid value is entered or explicitly confirmed. Do not persist or transmit placeholder credentials or the synthetic RF example automatically. Never return existing secret values in the page or HTTP responses. Each password field supports “unchanged” only when a saved value exists, or deliberate replacement. Editing/reordering candidate rows must preserve passwords by candidate identity rather than transfer a password to a different SSID.
 
 ### 2.3. Common Raspberry Pi 5 system configuration (OS-managed)
 
@@ -222,12 +223,14 @@ These values are collected from the current behavior/wire requirements for imple
 
 | Parameter / behavior | Specified value |
 | --- | --- |
-| Setup/recovery AP SSID | Generated: `OpenGate-<device-suffix>`, stable unique suffix |
-| Setup/recovery AP password | Generated independently per device, at least 16 random printable alphanumeric characters; local physical USB/serial retrieval only |
+| Setup/recovery AP SSID | Generated: `OpenGate-<MAC>`, station MAC address as 12 uppercase hexadecimal digits |
+| Setup/recovery AP password | Shared default `12345678` until changed through `setup_ap_password`; reset to the default by the USB/serial recovery command |
 | Setup IP / network | `192.168.1.1`, DHCP on `192.168.1.0/24` |
 | Local HTTP port | `80`; direct HTTP under trusted-network v1 assumption |
 | Wi-Fi recovery threshold | 120 s continuously unable to obtain station IP |
 | Wi-Fi AP selection | Matching APs ranked by strongest RSSI; candidate order breaks ties |
+| Wi-Fi roaming re-scan interval | 120 s while associated, only when operationally idle |
+| Wi-Fi roaming switch threshold | Candidate AP at least 10 dB stronger than the current AP; switch only when operationally idle |
 | MQTT broker selection | Configured candidate order with nonblocking backoff |
 | Configuration landing tab | Overview; Wi-Fi Scan and Configuration also available |
 | Active mode after successful configuration | Station mode; setup AP normally off |
@@ -270,6 +273,7 @@ Source: [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md) §§2–5.
 | Freshness | 5000 ms maximum command lifetime; 1000 ms permitted future skew; persist original ID before RF |
 | Durable consumed-ID retention | Until at least `expires_at + 60000 ms` (60-second grace), prune only with a valid clock |
 | Consumed-ID store initial state | Empty on a new healthy unprovisioned device; restore on restart; never reset during ordinary reconfiguration |
+| `actuator/state` values | `idle`, `transmitting`, `not_ready`, `fault`; retained JSON object (Actuator §4.4) |
 
 Source: [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §§2–4. See §3.2 for mutable timing and capacity defaults.
 
@@ -291,6 +295,7 @@ Source: [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §§2–4. See §3.2 for mu
 | Inventory on connection | After subscription and local recovery; restart periodic interval |
 | Event admission / keypad command expiry | Strictly before originating event timestamp + 5000 ms; 1000 ms future-skew tolerance |
 | Unavailable/corrupt block | Treat as empty; report previously provisioned corrupt/unreadable block as fault |
+| Duplicate code entries | First match wins: lowest block index, then lowest slot |
 
 Source: [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §§2–4.
 
@@ -313,7 +318,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 
 | Item | Applies to | Current status |
 | --- | --- | --- |
-| Station IP assignment policy (DHCP/static), exact Wi-Fi association/scan timeouts, retry/backoff schedule | ESP32 common | Nonblocking recovery required; no numeric defaults beyond 120 s recovery threshold. |
+| Station IP assignment policy (DHCP/static), exact Wi-Fi association/scan timeouts, retry/backoff schedule | ESP32 common | Nonblocking recovery required; no numeric defaults beyond the 120 s recovery threshold and the roaming values in §6.2. |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
 | NTP resynchronization interval, time-service implementation | Both platforms | Valid synchronized clock required; interval not specified. LoRa/extended offline clock policy deferred. |
 | Watchdog timeout, HTTP body-size/time limits and OTA transport/port | ESP32 common | Requirements define safety/authentication; exact implementation bounds/port not specified. |
