@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.1)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.2)
 
 ## 1. Scope
 
@@ -8,9 +8,9 @@ Configuration is administrative and local, not an MQTT credential-block update o
 
 ## 2. Common configuration parameters and defaults
 
-This section and §3 enumerate the complete v1 operator-facing configuration schema identified in the current specifications. The columns distinguish actual defaults from examples and values required at installation. §6 lists fixed operating values so they are not accidentally exposed as editable configuration. §7 lists settings whose exact values remain unspecified.
+This section and §3 enumerate the complete v1 operator-facing configuration schema identified in the current specifications. Every configuration field has a concrete sample value (including fields that require installer input), in addition to its type, actual default or entry policy, and validation requirements. §6 lists fixed operating values so they are not accidentally exposed as editable configuration. §7 lists settings whose exact values remain unspecified.
 
-**Default conventions:** `Required — no default` means the installer must supply a valid value; it is not an empty string, zero or automatic fallback. `Generated` means assigned by the application/device, not supplied by the installer. `Fixed` means the role, protocol or firmware defines it. `Example` is an illustration, not an automatically applied default. All time values use the indicated units. A default may populate a missing/defaultable field; it must never replace an explicitly invalid value. Do not ship a preconfigured site identity, Wi-Fi password, broker password, administrative password or working RF key.
+**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO examples show format only; they are not a tested board pin map. No sample secret or working production RF key may be provisioned automatically.
 
 Use the following names in the logical schema (nested structures are allowed in the UI, but the file representation uses these names). Required values without defaults must be supplied by the installer. Reject wrong types, unknown keys, invalid lengths, duplicate candidate entries and unsupported schema versions; do not start operational processing with invalid configuration. Normalize no secrets; do not silently truncate strings. Field validation must not rely on successful external DNS, Wi-Fi or MQTT connectivity.
 
@@ -18,18 +18,18 @@ Use the following names in the logical schema (nested structures are allowed in 
 
 These fields appear in the ESP32 web configuration or the Pi JSON application file as applicable. The MQTT broker itself uses native broker configuration (§3.5), not this application schema.
 
-| Configuration field | Type | Default | Requirements / example |
-| --- | --- | --- | --- |
-| `schema_version` | Integer | `1` (fixed) | Read-only in the web UI; file must use supported revision 1. |
-| `role` | Enum string | Fixed by application | `keypad`, `actuator`, `validator`, `code_manager`; read-only in UI, must match program/firmware. |
-| `area` | String | Required — no default | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. Example: `main`. |
-| `node_id` | String | Required — no default | Same syntax as area; unique within the area. Examples: `keypad-main`, `validator-main`. |
-| `client_id` | String | Required — no default | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. Example: `main-keypad-main`. |
-| `mqtt_brokers` | Ordered array of objects | Required — no default | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
-| `mqtt_brokers[].host` | IPv4 address string | Required — no default | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
-| `mqtt_brokers[].port` | Integer | `1883` | TCP port 1–65535. Must match the chosen broker listener. |
-| `mqtt_username` | String | Required — no default | Unique per-node broker account, printable UTF-8, 1–128 bytes, no control characters. |
-| `mqtt_password` | Secret string | Required — no default | Printable UTF-8, 1–128 bytes, no control characters; matches that broker account, no shared default. |
+| Configuration field | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `schema_version` | Integer | `1` (fixed) | `1` | Read-only in the web UI; file must use supported revision 1. |
+| `role` | Enum string | Fixed by application | `"keypad"` | `keypad`, `actuator`, `validator`, `code_manager`; read-only in UI, must match program/firmware. |
+| `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
+| `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. |
+| `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
+| `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"192.168.50.10","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
+| `mqtt_brokers[].host` | IPv4 address string | Installer supplied | `"192.168.50.10"` | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
+| `mqtt_brokers[].port` | Integer | `1883` | `1883` | TCP port 1–65535. Must match the chosen broker listener. |
+| `mqtt_username` | String | Installer supplied | `"keypad-main"` | Unique per-node broker account, printable UTF-8, 1–128 bytes, no control characters. |
+| `mqtt_password` | Secret string | Installer supplied | `"REPLACE_MQTT_PASSWORD"` | Printable UTF-8, 1–128 bytes, no control characters; matches that broker account, no shared default. |
 
 The installer coordinates identities, broker accounts, area assignments and uniqueness across devices. A saved configuration is syntactically valid, not proof of operational readiness.
 
@@ -37,33 +37,33 @@ The installer coordinates identities, broker accounts, area assignments and uniq
 
 Both ESP32-C3 Super Mini projects inherit these settings in addition to §2.1. The future Heltec ESP32-S3 Code Manager also inherits them, subject to future offline-time requirements.
 
-| Configuration field | Type | Default | Requirements / example |
-| --- | --- | --- | --- |
-| `wifi_candidates` | Ordered array of objects | Required — no default | 1–8 candidates, unique SSIDs, each containing `ssid` and `password`. |
-| `wifi_candidates[].ssid` | String | Required — no default | 1–32 UTF-8 bytes. |
-| `wifi_candidates[].password` | Secret string | Required — no default | 8–63 printable ASCII characters; WPA2/WPA3-compatible personal-network passphrase. Open/public networks are not supported in v1. |
-| `mdns_name` | String | Required — no default | Unique on subnet; single DNS label, 1–63 ASCII lower-case letters/digits/hyphens, no leading/trailing hyphen; omit `.local`. Example: `keypad-main`, accessed at `http://keypad-main.local/`. |
-| `ntp_servers` | Ordered array of strings | Required — no default | 1–3 valid hostnames or IPv4 addresses; reachable in the v1 deployment. No hardcoded site dependency. |
-| `web_admin_password` | Secret string | Required — no default | 12–64 printable ASCII characters; required at first provisioning, distinct from OTA and broker credentials. |
-| `ota_password` | Secret string | Required — no default | 12–64 printable ASCII characters; required at first provisioning, distinct from administration and broker credentials. |
+| Configuration field | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `wifi_candidates` | Ordered array of objects | Installer supplied | `[{"ssid":"OpenGate-LAN","password":"REPLACE_WIFI_PASSWORD"}]` | 1–8 candidates, unique SSIDs, each containing `ssid` and `password`. |
+| `wifi_candidates[].ssid` | String | Installer supplied | `"OpenGate-LAN"` | 1–32 UTF-8 bytes. |
+| `wifi_candidates[].password` | Secret string | Installer supplied | `"REPLACE_WIFI_PASSWORD"` | 8–63 printable ASCII characters; WPA2/WPA3-compatible personal-network passphrase. Open/public networks are not supported in v1. |
+| `mdns_name` | String | Installer supplied | `"keypad-main"` | Unique on subnet; single DNS label, 1–63 ASCII lower-case letters/digits/hyphens, no leading/trailing hyphen; omit `.local`. The illustrated name is accessed at `http://keypad-main.local/`. |
+| `ntp_servers` | Ordered array of strings | Installer supplied | `["pool.ntp.org"]` | 1–3 valid hostnames or IPv4 addresses; reachable in the v1 deployment. No hardcoded site dependency. |
+| `web_admin_password` | Secret string | Installer supplied | `"REPLACE_WEB_PASSWORD"` | 12–64 printable ASCII characters; required at first provisioning, distinct from OTA and broker credentials. |
+| `ota_password` | Secret string | Installer supplied | `"REPLACE_OTA_PASSWORD"` | 12–64 printable ASCII characters; required at first provisioning, distinct from administration and broker credentials. |
 
 Select matching scanned BSSIDs by strongest RSSI, then candidate list order for ties. Attempt manual SSID candidates not found in scan as fallback.
 
-The setup AP name/address and device-generated AP password (§6.2) are bootstrap settings managed by the common ESP32 layer, separate from the site's Wi-Fi candidates. They are not editable in the normal UI. The Configuration tab displays all applicable editable fields, and defaults where defined. Never return existing secret values in the page or HTTP responses. Each password field supports “unchanged” only when a saved value exists, or deliberate replacement. Editing/reordering candidate rows must preserve passwords by candidate identity rather than transfer a password to a different SSID.
+The setup AP name/address and device-generated AP password (§6.2) are bootstrap settings managed by the common ESP32 layer, separate from the site's Wi-Fi candidates. They are not editable in the normal UI. The Configuration tab displays all applicable editable fields, actual defaults where defined, and sample values as help text or input placeholders for unfilled installer-supplied fields. Show examples for array shapes and numeric formats; secret examples are nonsecret placeholder/help text only, never an actual prefilled password or working key. An unfilled required field must remain unconfigured until a valid value is entered or explicitly confirmed. Do not persist or transmit placeholder credentials or the synthetic RF example automatically. Never return existing secret values in the page or HTTP responses. Each password field supports “unchanged” only when a saved value exists, or deliberate replacement. Editing/reordering candidate rows must preserve passwords by candidate identity rather than transfer a password to a different SSID.
 
 ### 2.3. Common Raspberry Pi 5 system configuration (OS-managed)
 
 The Validator, stub Code Manager and Mosquitto share the Pi host's network/time configuration. Set OS parameters once, not independently in each application JSON file. Parameter descriptions below are not additional OpenGate JSON keys.
 
-| OS / deployment parameter | Default / value | Requirements |
-| --- | --- | --- |
-| Network interface / IP address | Site-specific — no project default | Wired Ethernet or dedicated system Wi-Fi; address reachable by commissioned nodes and stable/discoverable for broker configuration. Exact Pi LAN address and assignment method are not specified. |
-| Wi-Fi SSID / password | Required if using Wi-Fi — no default | Managed by the OS; equivalent to ESP32 site Wi-Fi settings. Not needed if wired. |
-| Hostname / mDNS | Site-specific — no project default | Unique host name, OS-managed; not duplicated in application files. |
-| NTP server(s) | Site/OS configuration — no project default | OS-managed time service; synchronized UTC wall clock required for v1. |
-| Config file selection | Per-service installed path (§3.3–3.4) | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
-| Service accounts / units | Independent per service | systemd; installed accounts and units defined during implementation. |
-| Secret-bearing application file permissions | `0600` recommended | Service account and authorized administrators only; keep outside version control. |
+| OS / deployment parameter | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- |
+| Network interface / IP address | Site-specific | Ethernet, `192.168.50.10` | Wired Ethernet or dedicated system Wi-Fi; address reachable by commissioned nodes and stable/discoverable for broker configuration. Exact Pi LAN address and assignment method are not specified. |
+| Wi-Fi SSID / password | Installer supplied if Wi-Fi | `OpenGate-LAN` / `REPLACE_WIFI_PASSWORD` | Managed by the OS; equivalent to ESP32 site Wi-Fi settings. Not needed if wired. |
+| Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed; not duplicated in application files. |
+| NTP server(s) | Site/OS configuration | `pool.ntp.org` | OS-managed time service; synchronized UTC wall clock required for v1. |
+| Config file selection | Per-service installed path (§3.3–3.4) | `/etc/opengate/validator.json` | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
+| Service accounts / units | Independent per service | `opengate-validator` / `opengate-validator.service` | systemd; installed accounts and units defined during implementation. |
+| Secret-bearing application file permissions | `0600` recommended | `0600` | Service account and authorized administrators only; keep outside version control. |
 
 Pi nodes do **not** have an ESP32 setup AP, web-administration password, OTA password or firmware GPIO settings.
 
@@ -73,35 +73,35 @@ Every application node inherits §2.1 plus the platform-specific subset (§2.2 f
 
 ### 3.1. Keypad (ESP32-C3 Super Mini)
 
-Role: `keypad` (fixed).
+Role: `keypad` (fixed). The sample GPIO assignments below form an illustrative distinct-pin layout on one board, not a verified wiring recommendation. Confirm against the actual board profile before use.
 
-| Configuration field | Type | Default | Requirements |
-| --- | --- | --- | --- |
-| `row_gpios` | Array of 4 GPIO integers | Required — no default | Physical row order, all available and distinct. |
-| `column_gpios` | Array of 3 GPIO integers | Required — no default | Physical column order, distinct from row pins. |
-| `backlight_gpio` | GPIO integer | Required — no default | Distinct from all seven matrix pins. |
-| `backlight_active_high` | Boolean | Required — no default | Explicitly select `true` for active HIGH or `false` for active LOW, matching verified wiring. |
+| Configuration field | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `row_gpios` | Array of 4 GPIO integers | Installer supplied | `[0,1,3,4]` | Physical row order, all available and distinct. |
+| `column_gpios` | Array of 3 GPIO integers | Installer supplied | `[5,6,7]` | Physical column order, distinct from row pins. |
+| `backlight_gpio` | GPIO integer | Installer supplied | `10` | Distinct from all seven matrix pins. |
+| `backlight_active_high` | Boolean | Installer supplied | `true` | Explicitly select `true` for active HIGH or `false` for active LOW, matching verified wiring. |
 
 Interpret row/column indices using the fixed standard layout `123 / 456 / 789 / *0#`. State-machine timing, debounce and feedback semantics remain fixed v1 behavior (see §6.3 and [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md)); they are not arbitrary site settings.
 
 ### 3.2. Actuator (ESP32-C3 Super Mini)
 
-Role: `actuator` (fixed). RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
+Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input types only; neither is a commissioned setting. RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
 
-| Configuration field | Type | Default | Requirements |
-| --- | --- | --- | --- |
-| `tx_gpio` | GPIO integer | Required — no default | Available output, safely LOW when idle. |
-| `rf_key` | Secret unsigned 8-bit integer | Required — no default | 0–255; hex or decimal entry in UI, stored integer; never echo or include a working key in examples. |
-| `bit_order` | Enum string | `msb_first` | `msb_first` or `lsb_first`. |
-| `repeat_count` | Positive integer | `5` | Total frame transmissions, not extra repeats. |
-| `inter_frame_gap_us` | Nonnegative integer (µs) | `40000` | Additional LOW gap between successive frames; none after last. |
-| `preamble_high_us` | Positive integer (µs) | `5000` | Preamble HIGH duration, once per sequence. |
-| `preamble_low_us` | Positive integer (µs) | `5000` | Preamble LOW duration. |
-| `zero_high_us` | Positive integer (µs) | `600` | Logical zero HIGH duration. |
-| `zero_low_us` | Positive integer (µs) | `3400` | Logical zero LOW duration. |
-| `one_high_us` | Positive integer (µs) | `2200` | Logical one HIGH duration. |
-| `one_low_us` | Positive integer (µs) | `1800` | Logical one LOW duration. |
-| `consumed_id_capacity` | Positive integer | `256` | Max unpruned durable consumed-ID entries; validate available storage and never silently evict unpruned IDs on reduction. |
+| Configuration field | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `tx_gpio` | GPIO integer | Installer supplied | `3` (separate actuator board) | Available output, safely LOW when idle. |
+| `rf_key` | Secret unsigned 8-bit integer | Installer supplied | `165` (synthetic example only; UI may show `0xA5`) | 0–255; hex or decimal entry in UI, stored integer; never echo or include a working key in examples. |
+| `bit_order` | Enum string | `msb_first` | `"msb_first"` | `msb_first` or `lsb_first`. |
+| `repeat_count` | Positive integer | `5` | `5` | Total frame transmissions, not extra repeats. |
+| `inter_frame_gap_us` | Nonnegative integer (µs) | `40000` | `40000` | Additional LOW gap between successive frames; none after last. |
+| `preamble_high_us` | Positive integer (µs) | `5000` | `5000` | Preamble HIGH duration, once per sequence. |
+| `preamble_low_us` | Positive integer (µs) | `5000` | `5000` | Preamble LOW duration. |
+| `zero_high_us` | Positive integer (µs) | `600` | `600` | Logical zero HIGH duration. |
+| `zero_low_us` | Positive integer (µs) | `3400` | `3400` | Logical zero LOW duration. |
+| `one_high_us` | Positive integer (µs) | `2200` | `2200` | Logical one HIGH duration. |
+| `one_low_us` | Positive integer (µs) | `1800` | `1800` | Logical one LOW duration. |
+| `consumed_id_capacity` | Positive integer | `256` | `256` | Max unpruned durable consumed-ID entries; validate available storage and never silently evict unpruned IDs on reduction. |
 
 Use unsigned integer microseconds and checked arithmetic. Require equal total bit durations for zero and one, and reject schedules that exceed the board implementation's tested timing/resource limits. Document those limits before hardware commissioning; do not accept arbitrary unbounded repeats or transmit durations. Validate the entire configuration before enabling RF. Default bit slot: 4000 µs; total default schedule: 330000 µs (330 ms). These are derived values, not additional editable fields. The default waveform and physical verification requirements in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) apply. No manual transmit/test/open control in the configuration web UI.
 
@@ -109,10 +109,10 @@ Use unsigned integer microseconds and checked arithmetic. Require equal total bi
 
 Role: `validator` (fixed).
 
-| Configuration field / deployment setting | Type | Default | Requirements / example |
-| --- | --- | --- | --- |
-| `data_dir` | Absolute filesystem path | Required — no default | Directory for durable block state, unique to the area/Validator identity, writable only by the service account. Example: `/var/lib/opengate/validator-main`. |
-| Configuration file location | Path, CLI/deployment setting | Recommended: `/etc/opengate/validator.json` | Override with `--config <path>`; not a JSON field. |
+| Configuration field / deployment setting | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `data_dir` | Absolute filesystem path | Installer supplied | `"/var/lib/opengate/validator-main"` | Directory for durable block state, unique to the area/Validator identity, writable only by the service account. |
+| Configuration file location | Path, CLI/deployment setting | Recommended: `/etc/opengate/validator.json` | `/etc/opengate/validator.json` | Override with `--config <path>`; not a JSON field. |
 
 Do not accidentally use credentials persisted for one area in another area. Do not delete or copy credential data automatically when configuration changes. Credential geometry, inventory cadence and decision/command lifetime remain fixed protocol/behavior constants (§6.5). No hardcoded production code or remote synchronization endpoint.
 
@@ -120,10 +120,10 @@ Do not accidentally use credentials persisted for one area in another area. Do n
 
 Role: `code_manager` (fixed). Only the applicable common application fields are required.
 
-| Configuration field / deployment setting | Type | Default | Requirements |
-| --- | --- | --- | --- |
-| Additional application JSON fields | None | Not applicable | V1 stub has no role-specific editable fields. |
-| Configuration file location | Path, CLI/deployment setting | Recommended: `/etc/opengate/code-manager.json` | Override with `--config <path>`; not a JSON field. |
+| Configuration field / deployment setting | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| Additional application JSON fields | None | Not applicable | None | V1 stub has no role-specific editable fields. |
+| Configuration file location | Path, CLI/deployment setting | Recommended: `/etc/opengate/code-manager.json` | `/etc/opengate/code-manager.json` | Override with `--config <path>`; not a JSON field. |
 
 The desired table is the immutable synthetic fixture described in [REQ-CODE-MANAGER.md](REQ-CODE-MANAGER.md); it is not an operator-entered credential list. No persistent credential database, remote endpoint, LoRa or dynamic updates in the v1 stub. See §6.6 for fixed stub behavior.
 
@@ -131,19 +131,19 @@ The desired table is the immutable synthetic fixture described in [REQ-CODE-MANA
 
 The broker is Eclipse Mosquitto, configured separately from OpenGate application JSON. This is the deployment baseline in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 and [HOA_Gate_Architecture.md](HOA_Gate_Architecture.md) §7. These are logical broker settings, not invented application schema keys or a complete native Mosquitto configuration file.
 
-| Broker setting | Default / required value | Requirements |
-| --- | --- | --- |
-| MQTT protocol | MQTT 3.1.1 | Agreed v1 protocol for all clients. |
-| Listener TCP port | `1883` | Private dedicated system network only; coordinate with clients. |
-| Listener address/interface | Site-specific — no project default | Reachable from commissioned nodes and local Pi services; no public or guest network exposure. |
-| Anonymous access | Disabled | Require authenticated node accounts. |
-| Per-node user/password file | Required — no default credentials | Native broker configuration; install secret-bearing files outside version control. |
-| ACL file / policy | Required — no permissive default | Role-, area- and identity-scoped read/write rules per architecture; complete native ACL configuration still required by M0. |
-| Retained status/inventory persistence | Enabled | Preserve retained state across normal broker restarts; use persistent broker state directory. |
-| Persistence directory/file | Installation-specific — no project default | Writable by broker service only; exact file paths and restart persistence settings selected in M0/M1. |
-| MQTT maximum packet size | At least 16384 bytes (16 KiB) as implementation baseline | Accommodate a 4096-byte JSON payload plus topic/protocol overhead. Configure and verify all clients and broker. |
-| Service startup/restart | Managed by systemd | Run independently of Validator and Manager. |
-| Operational session behavior | Clean/nonpersistent | Client-level constraint; no offline replay of commands/events/feedback. Retain only designated topics (see §6.1). |
+| Broker setting | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- |
+| MQTT protocol | MQTT 3.1.1 | MQTT 3.1.1 | Agreed v1 protocol for all clients. |
+| Listener TCP port | `1883` | `1883` | Private dedicated system network only; coordinate with clients. |
+| Listener address/interface | Site-specific | `192.168.50.10` | Reachable from commissioned nodes and local Pi services; no public or guest network exposure. |
+| Anonymous access | Disabled | Disabled | Require authenticated node accounts. |
+| Per-node user/password file | Installer supplies credentials | `/etc/mosquitto/passwd` (e.g. account `keypad-main`) | Native broker configuration; install secret-bearing files outside version control. |
+| ACL file / policy | Installer supplies restrictive policy | `/etc/mosquitto/acl` (e.g. keypad-only event publication) | Role-, area- and identity-scoped read/write rules per architecture; complete native ACL configuration still required by M0. |
+| Retained status/inventory persistence | Enabled | Enabled | Preserve retained state across normal broker restarts; use persistent broker state directory. |
+| Persistence directory/file | Installation-specific | `/var/lib/mosquitto/` / `mosquitto.db` | Writable by broker service only; exact file paths and restart persistence settings selected in M0/M1. |
+| MQTT maximum packet size | At least 16384 bytes (16 KiB) as implementation baseline | `16384` bytes | Accommodate a 4096-byte JSON payload plus topic/protocol overhead. Configure and verify all clients and broker. |
+| Service startup/restart | Managed by systemd | `mosquitto.service` | Run independently of Validator and Manager. |
+| Operational session behavior | Clean/nonpersistent | Clean Session = 1 | Client-level constraint; no offline replay of commands/events/feedback. Retain only designated topics (see §6.1). |
 
 The broker does not have a gate `area`, OpenGate `role`, `client_id`, or per-application JSON file; accounts and topic ACLs express those deployment identities. Reference config examples must contain no actual passwords. A detailed native broker implementation and ACL matrix remain M0/M1 deliverables; do not treat this summary as a complete broker specification.
 
@@ -166,19 +166,19 @@ Illustrative Validator config (non-working placeholder credentials; replace befo
   "client_id": "main-validator-main",
   "mqtt_brokers": [{"host": "127.0.0.1", "port": 1883}],
   "mqtt_username": "validator-main",
-  "mqtt_password": "REPLACE_WITH_INSTALLER_SECRET",
+  "mqtt_password": "REPLACE_MQTT_PASSWORD",
   "data_dir": "/var/lib/opengate/validator-main"
 }
 ```
 
-Provide sample files with placeholders only, documented setup instructions, and startup diagnostics identifying invalid field names without logging values of secrets. Installed secret-bearing files must be outside version control and readable only by the service account and authorized administrators (e.g., mode 0600 owned by the service user). Use independent service users and systemd units; configuration changes take effect on restart, not partial live reload. Reject missing/invalid files and do not process events or issue commands until valid configuration and the node's readiness requirements are satisfied. The Pi service starts again after a restart with its persistent state intact. Both services must tolerate startup before the broker and reconnect without manual intervention.
+Provide sample files with placeholders only, including the sample values for each applicable field in §§2–3, documented setup instructions, and startup diagnostics identifying invalid field names without logging values of secrets. Installed secret-bearing files must be outside version control and readable only by the service account and authorized administrators (e.g., mode 0600 owned by the service user). Use independent service users and systemd units; configuration changes take effect on restart, not partial live reload. Reject missing/invalid files and do not process events or issue commands until valid configuration and the node's readiness requirements are satisfied. The Pi service starts again after a restart with its persistent state intact. Both services must tolerate startup before the broker and reconnect without manual intervention.
 
 ## 5. Verification
 
 * Round-trip the same applicable field values across the file parser and ESP32 configuration logic; test required fields, wrong types, invalid names, duplicate candidates, invalid ports/pins, malformed JSON, unsupported revisions, secrets and default RF timings.
 * Test Pi startup with a missing/corrupt/invalid configuration, correct file, override path, broker initially unavailable and service restart with persisted Validator data. Verify isolated data directories and no credential leakage from logs/examples.
 * Test config persistence and rejection of invalid updates without modifying the previous valid configuration. Verify that a configuration save/reboot or identity change cannot erase unexpired actuator consumed-ID entries or enable a previously invalid configuration.
-* Verify every applicable editable setting appears in the ESP32 Configuration tab, and exercise both normal and recovery workflows under [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md).
+* Verify every applicable editable setting and its sample format/help text appear in the ESP32 Configuration tab; verify required sample placeholders do not become operational values without installer input, and and exercise both normal and recovery workflows under [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md).
 
 ## 6. Fixed operating values (reference, not editable settings)
 
