@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.6)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.7)
 
 ## 1. Scope
 
@@ -272,9 +272,9 @@ Source: [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md) §§2–5.
 | RF preamble | Once per full sequence |
 | Concurrent transmissions | One maximum; no busy queue |
 | RF idle/boot/reset | LOW |
-| Freshness | 5000 ms maximum command lifetime; 1000 ms permitted future skew; record original ID (in RAM) before RF; reject commands issued before boot |
+| Freshness | 5000 ms maximum command lifetime; 1000 ms permitted future skew; record original ID (in RAM) before RF; reject `issued_at < boot_utc + 1000`; valid synchronized UTC required, no additional fixed startup holdoff |
 | Consumed-ID retention (RAM) | Until at least `expires_at + 60000 ms` (60-second grace), prune only with a valid clock |
-| Consumed-ID store initial state | Empty at every boot; never written to flash |
+| Consumed-ID store initial state | Empty at every boot; preserved across Wi-Fi/MQTT reconnects and roaming within the same boot; never written to flash |
 | `actuator/state` values | `idle`, `transmitting`, `not_ready`, `fault`; retained JSON object (Actuator §4.4) |
 
 Source: [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §§2–4. See §3.2 for mutable timing and capacity defaults.
