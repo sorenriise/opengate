@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.4)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.5)
 
 ## 1. Scope
 
@@ -23,12 +23,12 @@ These fields appear in the ESP32 web configuration or the Pi JSON application fi
 | `schema_version` | Integer | `1` (fixed) | `1` | Read-only in the web UI; file must use supported revision 1. |
 | `role` | Enum string | Fixed by application | `"keypad"` | `keypad`, `actuator`, `validator`, `code_manager`, `logger`; read-only in UI, must match program/firmware. |
 | `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
-| `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. |
+| `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique across the broker (it is also the node's broker username); choose a distinct value for each node. |
 | `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
 | `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"192.168.50.10","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
 | `mqtt_brokers[].host` | IPv4 address string | Installer supplied | `"192.168.50.10"` | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
 | `mqtt_brokers[].port` | Integer | `1883` | `1883` | TCP port 1–65535. Must match the chosen broker listener. |
-| `mqtt_username` | String | Installer supplied | `"keypad-main"` | Unique per-node broker account, printable UTF-8, 1–128 bytes, no control characters. |
+| `mqtt_username` | String | Installer supplied | `"keypad-main"` | Must equal `node_id`; the broker's access rules rely on it ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2). One account per node. |
 | `mqtt_password` | Secret string | Installer supplied | `"REPLACE_MQTT_PASSWORD"` | Printable UTF-8, 1–128 bytes, no control characters; matches that broker account, no shared default. |
 
 The installer coordinates identities, broker accounts, area assignments and uniqueness across devices. A saved configuration is syntactically valid, not proof of operational readiness.
@@ -130,7 +130,7 @@ The desired table is the immutable synthetic fixture described in [REQ-CODE-MANA
 
 ### 3.5. MQTT broker (Raspberry Pi 5)
 
-The broker is Eclipse Mosquitto, configured separately from OpenGate application JSON. This is the deployment baseline in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 and [HOA_Gate_Architecture.md](HOA_Gate_Architecture.md) §7. These are logical broker settings, not invented application schema keys or a complete native Mosquitto configuration file.
+The broker is Eclipse Mosquitto, configured separately from OpenGate application JSON. The complete configuration, sample files and ACL matrix are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md); this table summarizes them. This is the deployment baseline in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 and [HOA_Gate_Architecture.md](HOA_Gate_Architecture.md) §7. These are logical broker settings, not invented application schema keys or a complete native Mosquitto configuration file.
 
 | Broker setting | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- |
@@ -138,15 +138,16 @@ The broker is Eclipse Mosquitto, configured separately from OpenGate application
 | Listener TCP port | `1883` | `1883` | Private dedicated system network only; coordinate with clients. |
 | Listener address/interface | Site-specific | `192.168.50.10` | Reachable from commissioned nodes and local Pi services; no public or guest network exposure. |
 | Anonymous access | Disabled | Disabled | Require authenticated node accounts. |
-| Per-node user/password file | Installer supplies credentials | `/etc/mosquitto/passwd` (e.g. account `keypad-main`) | Native broker configuration; install secret-bearing files outside version control. |
-| ACL file / policy | Installer supplies restrictive policy | `/etc/mosquitto/acl` (e.g. keypad-only event publication) | Role-, area- and identity-scoped read/write rules per architecture; complete native ACL configuration still required by M0. |
+| Per-node user/password file | Installer supplies credentials | `/etc/mosquitto/passwd` (e.g. account `keypad-main`) | One account per node, username = `node_id`; created with `mosquitto_passwd`; readable only by the broker service account; outside version control. |
+| ACL file / policy | Installer supplies restrictive policy | `/etc/mosquitto/acl` | `pattern` rules with `%u` for each node's own status and log topics, plus per-user role rules ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §4). |
 | Retained status/inventory persistence | Enabled | Enabled | Preserve retained state across normal broker restarts; use persistent broker state directory. |
-| Persistence directory/file | Installation-specific | `/var/lib/mosquitto/` / `mosquitto.db` | Writable by broker service only; exact file paths and restart persistence settings selected in M0/M1. |
-| MQTT maximum packet size | At least 16384 bytes (16 KiB) as implementation baseline | `16384` bytes | Accommodate a 4096-byte JSON payload plus topic/protocol overhead. Configure and verify all clients and broker. |
+| Persistence directory/file | `/var/lib/mosquitto/`, `autosave_interval 60` | `/var/lib/mosquitto/` / `mosquitto.db` | Writable by broker service only; saved every 60 s and on clean shutdown. |
+| MQTT maximum packet size | `max_packet_size 16384` | `16384` bytes | Accommodates a 4096-byte JSON payload plus topic/protocol overhead; larger packets disconnect the sender. |
+| Transport security | No TLS in v1 | Plain TCP 1883 | Trusted private LAN only; TLS on 8883 deferred ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §5). |
 | Service startup/restart | Managed by systemd | `mosquitto.service` | Run independently of Validator and Manager. |
 | Operational session behavior | Clean/nonpersistent | Clean Session = 1 | Client-level constraint; no offline replay of commands/events/feedback. Retain only designated topics (see §6.1). |
 
-The broker does not have a gate `area`, OpenGate `role`, `client_id`, or per-application JSON file; accounts and topic ACLs express those deployment identities. Reference config examples must contain no actual passwords. A detailed native broker implementation and ACL matrix remain M0/M1 deliverables; do not treat this summary as a complete broker specification.
+The broker does not have a gate `area`, OpenGate `role`, `client_id`, or per-application JSON file; accounts and topic ACLs express those deployment identities. Reference config examples must contain no actual passwords. [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) is the complete broker specification; M1 installs and tests it.
 
 ### 3.6. Stub Logger (Raspberry Pi 5)
 
@@ -323,7 +324,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | NTP resynchronization interval, time-service implementation | Both platforms | Valid synchronized clock required; interval not specified. LoRa/extended offline clock policy deferred. |
 | Watchdog timeout, HTTP body-size/time limits and OTA transport/port | ESP32 common | Requirements define safety/authentication; exact implementation bounds/port not specified. |
 | Board profile, GPIO defaults, maximum allowed RF schedule/durations/repeats and storage capacity ceiling | ESP32-C3 boards | Verify actual hardware; installer supplies GPIOs; tested RF/resource limits required. |
-| Native broker paths, persistence flush/restart settings, full ACL matrix | Pi 5 | Finalize during M0/M1; see §3.5. |
+| Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet. |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |
 | Remote source parameters, remote hash/index, LoRa RF and timing parameters | Future Heltec Code Manager | Explicitly deferred; see §3.7. |
