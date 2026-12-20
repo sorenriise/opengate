@@ -1,4 +1,4 @@
-# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.6)
+# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.7)
 
 ## 1\. Purpose & Architectural Role
 
@@ -118,7 +118,7 @@ Only the local push/inventory mechanism is required in v1. The future Code Manag
 
 1. Subscribe at QoS 1 to non-retained `hoa/gate/<area>/keypad/event` using a clean/nonpersistent session. Reject retained deliveries. Use the event contract in [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md) §5, including type `keypad` and a valid originating `node_id`. The normal v1 deployment has one decision-producing Keycode Validator per area; additional inventory-reporting replicas are not additional independent decision authorities.  
 2. Require local block recovery to have completed per §3.2; no whole-table synchronization or confirmation is required. Validate the incoming `code` per §2; keep its original length and numeric value. Before matching, reject malformed IDs/timestamps or a stale/future event: require `event_id` to satisfy the command ID constraints, a valid UTC timestamp, current synchronized time strictly before event timestamp + 5000 ms, and event timestamp no more than 1000 ms ahead of current time.  
-3. Search loaded blocks (`0`–`49`), skipping unused/sentinel slots and matching both length and numeric value.  
+3. Search loaded blocks (`0`–`49`), skipping unused/sentinel slots and matching both length and numeric value. Search in ascending block index, then ascending slot order, and use the first match. If the same code appears in more than one entry, that first entry alone supplies `block_index` and `entry_meta` for the audit record; later duplicates are ignored. Duplicates are not a provisioning error.  
 4. **On a match with a fresh, well-formed event and active MQTT connection (valid):**  
    * Publish structured `accepted` feedback to `hoa/gate/<area>/keypad/feedback` immediately when the credential decision is made (no blocking wait for the Actuator).  
    * Publish the open command to `hoa/gate/<area>/actuator/cmd/open` according to the normative contract in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4. For the same logical event, set both `cmd_id` and `source_event_id` to the original globally unique keypad `event_id`; set `issued_at` to the event's UTC epoch-millisecond `timestamp` and `expires_at` to that timestamp + 5000 ms. Use the configured Validator node ID in `validator_id` and `reason = "keycode_match"`. Do not refresh those IDs or times on duplicate processing/retries. Recheck the deadline before publishing; a previously accepted credential is not evidence of successful RF transmission. Never queue an open command for submission after reconnect.  
@@ -155,7 +155,7 @@ Only the local push/inventory mechanism is required in v1. The future Code Manag
 Per the architecture's testing mandate, the coding agent must implement and run automated tests as part of delivering this module:
 
 * **Unit tests (host-runnable):**  
-  * Exact masks, shifts, big-endian encoding, and all vectors from §2; cover all three length flags, leading zeroes, identical numeric values with different lengths, zero and maximum values, metadata boundaries, unused slots, and malformed words.  
+  * Exact masks, shifts, big-endian encoding, and all vectors from §2; cover all three length flags, leading zeroes, identical numeric values with different lengths, duplicate entries in the same and in different blocks (first match by block then slot), zero and maximum values, metadata boundaries, unused slots, and malformed words.  
   * Full-block decoding and replacement (200-byte / 50-entry blocks, `0`–`49` bounds, 2,500-slot capacity, strict field types, invalid Base64/length/index/checksum rejection, CRC check vectors). A rejected block must not modify the installed table.  
   * Independently install any index (including 0 and 49) without waiting for metadata; verify that other blocks remain unchanged. Test explicit all-zero replacements, duplicates that do not rewrite storage or trigger extra reports, persistence failure/power interruption, reboot recovery, and empty treatment of missing/corrupt blocks.  
   * SHA-256 test vectors from §3.3; verify all 50 hashes in index order, hashes of the stored raw bytes and zero blocks, updated digest only after successful installation, report schema and exact scheduling (connect, monotonic 30-minute interval, coalesced reports within 5 seconds after changes, and reconnect with current rather than obsolete inventory).  

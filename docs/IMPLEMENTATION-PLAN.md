@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.2)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.3)
 
 ## 1. First implementation and future target
 
@@ -139,7 +139,7 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
 ### M0 — Contract and build foundation
 
 * Freeze the architecture and node requirement documents, including [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md), and [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) for the first build. Mark deferred features explicitly; do not invent undocumented wire fields or change the meaning of an existing topic.
-* Before implementing affected portions, settle remaining protocol details (deterministic duplicate-code matching and actuator/state exact values and transitions). Add a dedicated broker requirements document or extend the architecture with a normative per-role ACL matrix, listener configuration and restart semantics if needed; the baseline in §2 is the deployment starting point. These are specification tasks, not reasons to postpone unrelated pure-logic work.
+* Before implementing affected portions, settle remaining protocol details. Duplicate-code matching (Validator §4) and actuator state values and transitions (Actuator §4.4) are now specified. Add a dedicated broker requirements document or extend the architecture with a normative per-role ACL matrix, listener configuration and restart semantics if needed; the baseline in §2 is the deployment starting point. These are specification tasks, not reasons to postpone unrelated pure-logic work.
 * Set up repeatable macOS/Linux C++17 development instructions; create root CMake/CTest build, portable library targets, three native application targets, and separate Arduino/PlatformIO MCU project skeletons. Verify C++17 compiler settings, local linked-library builds after a shared-source edit, board/toolchain selection and Arduino MQTT library capabilities. Document supported platforms and exact dependency versions after verification.
 * Implement common fixture files with canonical block 0 bytes, empty block, CRC/SHA values, valid and invalid event/feedback/open/result/inventory messages and timestamp-boundary examples taken from requirements. Use only synthetic codes, RF disabled.
 
