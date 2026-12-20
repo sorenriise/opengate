@@ -1,4 +1,4 @@
-# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.4)
+# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.5)
 
 ## 1\. Purpose & Architectural Role
 
@@ -41,7 +41,7 @@ There is no directed per-validator transfer; all Validator subscribers in the ar
 
 ### 3.3. Node status
 
-On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retained LWT `"offline"`. Node connectivity and matching inventory are distinct observations. Use broker ACLs for credential-topic authorization: write the block topic and own status only, and read the area's inventory topics. Do not log raw credentials or inventory hashes in ordinary diagnostics.
+On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retained LWT `"offline"`. Node connectivity and matching inventory are distinct observations. Use broker ACLs for credential-topic authorization: write the block topic, own status and own `hoa/gate/<area>/log/<node_id>` diagnostic topic only, and read the area's inventory topics. Emit boot/fault/recovery diagnostics according to [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Do not log raw credentials or inventory hashes in ordinary diagnostics.
 
 ---
 
