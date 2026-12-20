@@ -1,4 +1,4 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.4)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.5)
 
 ## 1\. Purpose & Scope
 
@@ -19,6 +19,7 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 * **Failure Recovery:**  
   * If AP association/connection fails across the candidate set, the Wi-Fi layer must **restart and re-initialize** (non-blocking backoff \+ clean re-init) rather than hanging indefinitely.  
   * MQTT reconnection must also be non-blocking and cycle through the configured broker IP list if a host is unreachable.
+* **MQTT client library:** espMqttClient, with the required settings and threading rules in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 (Arduino MQTT adapter). Broker accounts use the node ID as username ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2).
 
 ---
 

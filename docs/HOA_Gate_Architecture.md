@@ -1,4 +1,4 @@
-# HOA Gate Access Architecture (v1.10)
+# HOA Gate Access Architecture (v1.11)
 
 ## 1\. Purpose & Scope
 
@@ -102,6 +102,7 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 * **Example Companion Requirement Docs:**  
   * `REQ-ESP32-COMMON.md` *(shared platform, web provisioning and NTP requirements for ESP32 nodes)*  
   * `REQ-NODE-CONFIGURATION.md` *(common settings, role fields and Pi file configuration)*  
+  * [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) *(Mosquitto configuration, per-node ACL matrix, persistence, no TLS in v1)*  
   * `IMPLEMENTATION-PLAN.md` *(v1 hardware targets, toolchain baseline, sequenced implementation and acceptance gates)*  
   * `REQ-KEYCODE-VALIDATOR.md` *(example intermediate validator: ESP32 or Pi virtual node)*  
   * `REQ-CODE-MANAGER.md` *(example credential/code updater: ESP32 or Pi virtual node)*  
