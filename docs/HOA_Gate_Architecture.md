@@ -1,4 +1,4 @@
-# HOA Gate Access Architecture (v1.8)
+# HOA Gate Access Architecture (v1.9)
 
 ## 1\. Purpose & Scope
 
@@ -6,7 +6,7 @@ This document defines the pure, broker-centric architecture for an HOA gate acce
 
 All node types listed below represent **example modular roles** in the architecture—new inputs, processors/validators, actuators, and observers can be added or removed without modifying existing nodes. Nodes may be deployed physically on microcontrollers (such as ESP32s) or as virtual/software nodes running on a host (such as a Raspberry Pi).
 
-The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md): Raspberry Pi 5 hosts the MQTT broker, Validator and stub Code Manager as independent services; ESP32-C3 Super Mini boards host the Keypad and Actuator. Future Code Manager hardware is Heltec ESP32-S3 with SX1262. Platform flexibility below describes the architecture, not additional v1 implementation targets. V1 has one physical Actuator, one decision-producing Validator, and one Code Manager per gate area.
+The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md): Raspberry Pi 5 hosts the MQTT broker, Validator, stub Code Manager and stub Logger as independent services; ESP32-C3 Super Mini boards host the Keypad and Actuator. Future Code Manager hardware is Heltec ESP32-S3 with SX1262. Platform flexibility below describes the architecture, not additional v1 implementation targets. V1 has one physical Actuator, one decision-producing Validator, and one Code Manager per gate area.
 
 ---
 
@@ -21,7 +21,7 @@ The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATIO
 * **Actuator Node (Command Consumer):** Subscribes to open commands delivered by the broker and triggers the physical gate relay/signal after checking command validity, freshness and duplicate delivery—unaware of how the user authenticated or which node approved the request. It performs no additional application-level authorization.  
   * *Example:* Gate Actuator ESP32 (or Pi-attached relay controller).  
 * **Observer & Persistence Nodes (Fan-Out Consumers):** Passive subscribers that leverage MQTT pub/sub fan-out to record history or maintain live system state without coupling to input, validator, or actuator nodes.  
-  * *Example — Archiving / Audit Log Node:* Subscribes to event, validation, command, and state topics (e.g., authorized event topics, `hoa/gate/+/audit/#`, `hoa/gate/+/actuator/cmd/#`, `hoa/gate/+/actuator/result`) to write an immutable, append-only audit trail. Credential blocks and inventory messages are excluded from ordinary archiving.  
+  * *Logger / Archive Node (v1 Pi stub):* Subscribes to configured authorized JSON topics (e.g., `hoa/gate/main/audit/keycode`, `hoa/gate/main/actuator/cmd/open`, `hoa/gate/main/actuator/result`, `hoa/gate/main/log/+`) and appends one JSON object per line, adding its configured `site` only when absent. No raw credential inputs, block updates or inventory digests. Best-effort, local append-only logging; no tamper-evident or exactly-once guarantee. See [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md).  
   * *Example — State Update / Shadow Node:* Subscribes to node health, gate position/contact sensors, and actuator confirmations to maintain a single current-state view (gate open/closed, last opened timestamp, and online/offline status).
 
 ---
@@ -33,7 +33,7 @@ The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATIO
 * **Thin producers, modular policy/validation:** Input nodes report *what was observed*; validation and credential management live in dedicated nodes or services rather than being hardcoded into input or actuator firmware.  
 * **Credential synchronization boundary:** The Code Manager is the authority for the desired credential table for its area. It is solely responsible for obtaining upstream changes (future remote index of partial SHA values and changed-block downloads), publishing complete replacement blocks, and reconciling validator inventories. The validator is a consumer of provisions, not a replica of the remote source: it validates against its locally installed, independently updated blocks and publishes an inventory of their actual hashes. It does not wait on an upstream index or a whole-table snapshot. Remote retrieval, index encoding, and LoRa transport are out of scope for v1.  
 * **Native MQTT fan-out:** Multiple consumers (validators, archiving, state update, monitoring) receive the same events independently via topic subscriptions—no separate per-consumer queues required.  
-* **Explicit state vs. command separation:** Observations, policy updates, and health belong on `.../event`, `.../auth/...`, `.../state`, or `.../status` topics; physical actions belong exclusively on `.../cmd/...` topics.  
+* **Explicit state vs. command separation:** Observations, policy updates, health and diagnostics belong on `.../event`, `.../auth/...`, `.../state`, `.../status`, `.../audit/...` or `.../log/...` topics; physical actions belong exclusively on `.../cmd/...` topics.  
 * **v1 trust boundary:** The deployment uses a closed, dedicated system Wi-Fi/LAN with only commissioned trusted nodes and a private MQTT broker; outbound Internet access for NTP is permitted. Do not expose the broker to public or guest networks. Any trusted node allowed to publish to the open-command topic may request actuation. The Actuator does not verify credentials, a publisher allowlist, a signature, or a separate authorization token. Existing broker identities and ACLs enforce role/topic separation; they are not a second authorization decision at the Actuator. Compromise of a trusted command publisher, malicious command forgery, and application-level message signing/authentication are outside the v1 threat model. Future versions may add signed packets for integrity/authenticity without moving credential policy into the Actuator.  
 * **Fail-safe posture:** Disconnects, malformed payloads, unknown codes, or expired commands must never default to opening the gate. A persisted, integrity-checked credential block remains usable until replaced by a valid authorized block; the absence of the manager or an inventory mismatch does not itself invalidate it. Reconciliation is eventual, not a guarantee of instantaneous revocation.
 
@@ -41,7 +41,7 @@ The concrete v1 deployment and coding milestones are specified in [IMPLEMENTATIO
 
 ## 4\. MQTT Topic & Payload Contracts
 
-All nodes share a consistent topic namespace (`hoa/gate/<area>/...`). For v1, deployments assume Internet access and NTP-synchronized UTC wall clocks for both physical and virtual nodes. All MQTT wall-clock fields (`timestamp`, `issued_at`, `expires_at`, `last_opened_at`, etc.) are JSON integers representing Unix epoch milliseconds (UTC). Local elapsed-time logic uses a monotonic clock. Future LoRa-based time distribution is out of scope for v1; it must preserve these timestamp semantics.
+All nodes share a consistent topic namespace (`hoa/gate/<area>/...`). For v1, deployments assume Internet access and NTP-synchronized UTC wall clocks for both physical and virtual nodes. All present MQTT wall-clock fields (`timestamp`, `issued_at`, `expires_at`, `last_opened_at`, etc.) are JSON integers representing Unix epoch milliseconds (UTC). Local elapsed-time logic uses a monotonic clock. Future LoRa-based time distribution is out of scope for v1; it must preserve these timestamp semantics.
 
 The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §§2–3 are normative for credential entry encoding, full-block payloads, local activation, and inventory reconciliation:
 
@@ -57,6 +57,9 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 * **Open Commands (Trusted command producer → Actuator + Observers):**  
   * `hoa/gate/main/actuator/cmd/open` — `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`, QoS 1, not retained; the command, freshness and duplicate-delivery rules in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4 are normative. A retry keeps its logical request ID and original expiration.  
   * `hoa/gate/main/actuator/result` — `{ cmd_id, source_event_id, timestamp, status, reason }`, QoS 1, not retained; correlated outcome as defined in the Actuator spec. Result messages do not authorize actions.  
+* **Audit & diagnostics (not retained, QoS 1):**  
+  * `hoa/gate/main/audit/keycode` — credential-free Validator decision record; see [REQ-KEYCODE-VALIDATOR.md](REQ-KEYCODE-VALIDATOR.md) §5.  
+  * `hoa/gate/main/log/<node_id>` — structured operational diagnostic objects (boot, errors, recovery, etc.), publishable by each node on its own topic. `timestamp` may be omitted if UTC time is unavailable; see [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. The logger subscribes only as configured; it adds its configured `site` to the persisted JSON object if absent.  
 * **System State & Health (`retain: true`):**  
   * `hoa/gate/main/<node>/status` — LWT/heartbeat (`online` / `offline`) for both physical ESP32s and virtual Pi nodes  
   * `hoa/gate/main/actuator/state` — Actuator feedback (e.g., `idle`, `pulsed`, `fault`)  
@@ -71,10 +74,10 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 2. **Event capture:** An input node (e.g., Keypad ESP32, QR ESP32, or ALPR node) publishes an observation event to its `.../event` topic.  
 3. **Parallel fan-out:**  
    * Relevant validator/policy nodes (e.g., Keycode Validator on an ESP32 or Pi) subscribe to the event topic and evaluate validity. V1 uses a single decision-producing Keycode Validator for each area, which publishes correlated feedback to the originating keypad; other credential inventory replicas may exist but do not independently decide the same keypad event.  
-   * The Archiving Node independently logs the incoming event.  
+   * The Logger independently logs the credential-free Validator decision if subscribed to `audit/keycode`; it does not subscribe to the raw keypad credential event.  
 4. **Command & execution:** If the event is valid and fresh, the validator publishes an open command using the original event ID and timestamp to `hoa/gate/main/actuator/cmd/open`. Other trusted command producers may use the same contract.  
    * The Gate Actuator checks format and freshness and durably consumes `cmd_id` before starting transmission; no further authorization is performed. It rejects duplicate, expired, retained or busy commands and publishes state and correlated results.  
-   * The Archiving Node logs the command and outcome.  
+   * The Logger logs the command and outcome when their topics are included in its configured subscriptions. Logging availability does not affect authorization or actuation.  
 5. **State aggregation:** The State Update Node consumes sensor, actuator, and LWT updates (across physical and virtual nodes) to publish the authoritative current snapshot to `hoa/gate/main/system/state`.
 
 ---
@@ -91,6 +94,7 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
 ## 7\. Reliability, Security & Agent Handoff Rules
 
 * **Identity & ACLs:** Each physical or virtual node uses a unique `client_id` and per-client broker credentials/ACLs (e.g., input nodes publish to their authorized `.../event` and own `.../status` topics; keypads subscribe to their area's `.../keypad/feedback`; only the configured decision-producing validator role publishes keypad feedback; a code management node publishes credential blocks and its own status and subscribes to its area's validator inventories; each validator subscribes to events and credential blocks and publishes to its own inventory and status, keypad feedback, audit, and `.../cmd/open` topics; actuator nodes subscribe only to `.../cmd/open` and publish to `.../actuator/state`, `.../actuator/result` and `.../status`). Trusted command producer roles may be granted write access to `.../actuator/cmd/open`; no fixed list of validator IDs is maintained by the Actuator.  
+* **Diagnostic and logger ACLs:** Each application node may write `hoa/gate/<area>/log/<node_id>` for its own configured identity (the Logger uses local diagnostics for its own failures). The Logger reads only selected authorized, credential-free topics and may publish its own status; it cannot publish commands, feedback, credential provisions, inventories or other nodes' diagnostics. Raw keypad/QR/ALPR inputs and the `auth/#` subtree are excluded from logger subscriptions. See [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md).  
 * **Credential-topic ACLs:** Only the configured manager may publish credential blocks for its area. Each authenticated validator may publish only to its own `auth/codes/inventory/<validator_id>` topic, and managers may subscribe only to inventories for their authorized areas. Credential blocks are readable only by authorized validators and inventory reports only by the authorized manager (plus explicitly authorized administrative diagnostics if required). Do not archive credential block contents or inventory digests into ordinary audit logs.  
 * **Replay & stale-command protection:** Open commands are transient (QoS 1, non-retained; no offline command queue). They expire within 5 seconds of their original logical request time. Persist consumed command IDs before a physical action so redelivery or reboot cannot repeat a command during its validity window. Use the normative validation, retention, restart, busy and failure rules in Actuator §4. This is operational duplicate/freshness protection under the trusted-node and synchronized-clock assumptions, not security against forged commands or deliberate replay with new IDs or timestamps.  
 * **Non-blocking & resilient operation:** ESP32 nodes must handle Wi-Fi/MQTT reconnects non-blockingly without stalling local watchdogs; virtual Pi nodes must handle broker restarts cleanly, re-subscribe automatically, and sync retained state.  
@@ -105,5 +109,5 @@ The node-specific requirements define the detailed wire contracts. [REQ-KEYCODE-
   * `REQ-KEYPAD-ESP32.md` *(example input)*  
   * `REQ-QR-ESP32.md` *(example input)*  
   * `REQ-ALPR-NODE.md` *(example input: license plate recognition)*  
-  * `REQ-ARCHIVE-NODE.md` *(example observer: immutable audit log)*  
+  * [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) *(v1 configurable JSON Lines logger and common diagnostic publication contract)*  
   * `REQ-STATE-NODE.md` *(example observer: live gate state & `last_opened_at`)*

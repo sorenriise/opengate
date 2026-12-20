@@ -1,4 +1,4 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.2)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.3)
 
 ## 1\. Purpose & Scope
 
@@ -70,6 +70,7 @@ Validate the entire candidate configuration on the device before saving (browser
 * **v1 deployment assumption:** Internet access and a reachable NTP server are available. ESP32 nodes synchronize their wall clocks via the configured NTP server(s), non-blockingly, before publishing time-dependent MQTT messages or processing time-dependent authorization commands. The Raspberry Pi and other software nodes likewise have NTP-synchronized clocks.
 * **Timestamping:** All MQTT wall-clock timestamps are JSON integers representing UTC Unix epoch milliseconds, including `timestamp`, `issued_at`, and `expires_at`. Uptime or monotonic values must not be substituted for an absolute wall-clock timestamp.
 * **Local timing:** Use a monotonic clock for keypad timeouts, feedback animation, Wi-Fi/MQTT backoff, and watchdog-related scheduling; RF waveform scheduling uses microsecond resolution.
+* **Operational diagnostics:** All configured ESP32 nodes publish a best-effort initial boot diagnostic and relevant fault/recovery records on their own `hoa/gate/<area>/log/<node_id>` topic per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Untimestamped diagnostics are allowed when the wall clock is invalid (omit `timestamp`); they do not enable authorization or actuation. Never publish secrets or block local operation waiting for logging.
 * **Future scope:** Offline deployments will receive time updates over LoRa. The transport, clock holdover and recovery policy for no-NTP environments are explicitly deferred; no LoRa timing protocol or offline authorization mode is required in v1.
 
 ---

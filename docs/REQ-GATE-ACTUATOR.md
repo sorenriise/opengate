@@ -1,4 +1,4 @@
-# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.3)
+# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.4)
 
 ## 1\. Purpose & Architectural Role
 
@@ -86,7 +86,7 @@ Process commands serially with respect to local readiness and the consumed-ID st
 * **Actuator State (retained):** `hoa/gate/<area>/actuator/state` — current operational state (e.g., `idle`, `transmitting`, `pulsed` on completion, `fault`). Rejection of an unrelated busy or duplicate command must not overwrite an active transmitting state. Physical gate position is a separate sensor-derived state, if available.
 * **Command Result (not retained, QoS 1):** `hoa/gate/<area>/actuator/result` — JSON object `{ cmd_id, source_event_id, timestamp, status, reason }`. Echo the request identifiers; if a malformed payload has no usable identifiers use JSON null for the affected identifier(s). `timestamp` is current synchronized UTC epoch milliseconds. If the clock is unavailable, suppress the timestamped result rather than invent a timestamp, and report the local readiness fault via operational status/diagnostics. `status` is `completed` with reason `completed` on RF completion; `rejected` for pre-start guards (including `capacity`); `fault` for `storage_fault` or `hardware_fault`; `aborted` with reason `disconnected` for a transmission interrupted by connectivity loss. The reason codes are defined in §4.3. Report each observed attempt's final outcome when connected with valid time; a duplicate response does not mean the original request failed. Do not interpret a completed RF sequence as a verified gate opening. Result delivery is best effort when connectivity is lost, not a promise of durable audit delivery.
 * **Node Status (retained):** `hoa/gate/<area>/<node_id>/status` — `"online"` when connected and LWT `"offline"` on loss.
-* **MQTT Client Rules:** Unique `client_id`, broker role ACLs, nonblocking Wi-Fi/MQTT reconnect. Actuator subscribes to its configured area's command topic only; publishes state, result and own status. Never take an MQTT PUBACK, a result message, or a retained operational state to be an authorization or a physical gate-position confirmation.
+* **MQTT Client Rules:** Unique `client_id`, broker role ACLs, nonblocking Wi-Fi/MQTT reconnect. Actuator subscribes to its configured area's command topic only; publishes state, result, own status and its own `.../log/<node_id>` diagnostics per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Never take an MQTT PUBACK, a result message, or a retained operational state to be an authorization or a physical gate-position confirmation.
 
 ---
 

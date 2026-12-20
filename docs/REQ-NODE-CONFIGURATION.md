@@ -1,8 +1,8 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.2)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.3)
 
 ## 1. Scope
 
-This is the consolidated configuration parameter and defaults reference for OpenGate v1. All application nodes use the same logical configuration names and validation rules for applicable settings. ESP32 settings are editable through the local web UI in [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §4 and persisted in nonvolatile storage. The Validator and stub Code Manager are independent Raspberry Pi 5 processes configured from local files. The future Heltec ESP32-S3/SX1262 Code Manager uses the common ESP32 UI plus the role-specific settings defined by its future LoRa/remote-source specification.
+This is the consolidated configuration parameter and defaults reference for OpenGate v1. All application nodes use the same logical configuration names and validation rules for applicable settings. ESP32 settings are editable through the local web UI in [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §4 and persisted in nonvolatile storage. The Validator, stub Code Manager and stub Logger are independent Raspberry Pi 5 processes configured from local files. The future Heltec ESP32-S3/SX1262 Code Manager uses the common ESP32 UI plus the role-specific settings defined by its future LoRa/remote-source specification.
 
 Configuration is administrative and local, not an MQTT credential-block update or a command. No runtime configuration change requires changing source code or recompiling firmware. Protocol constants (block encoding, wire schema, freshness windows, QoS and security invariants) are not operator settings. Device identity and compiled role are shown as read-only metadata; configurable node identity is distinct from hardware identity.
 
@@ -21,7 +21,7 @@ These fields appear in the ESP32 web configuration or the Pi JSON application fi
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
 | `schema_version` | Integer | `1` (fixed) | `1` | Read-only in the web UI; file must use supported revision 1. |
-| `role` | Enum string | Fixed by application | `"keypad"` | `keypad`, `actuator`, `validator`, `code_manager`; read-only in UI, must match program/firmware. |
+| `role` | Enum string | Fixed by application | `"keypad"` | `keypad`, `actuator`, `validator`, `code_manager`, `logger`; read-only in UI, must match program/firmware. |
 | `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
 | `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. |
 | `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
@@ -53,7 +53,7 @@ The setup AP name/address and device-generated AP password (§6.2) are bootstrap
 
 ### 2.3. Common Raspberry Pi 5 system configuration (OS-managed)
 
-The Validator, stub Code Manager and Mosquitto share the Pi host's network/time configuration. Set OS parameters once, not independently in each application JSON file. Parameter descriptions below are not additional OpenGate JSON keys.
+The Validator, stub Code Manager, stub Logger and Mosquitto share the Pi host's network/time configuration. Set OS parameters once, not independently in each application JSON file. Parameter descriptions below are not additional OpenGate JSON keys.
 
 | OS / deployment parameter | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- |
@@ -61,7 +61,7 @@ The Validator, stub Code Manager and Mosquitto share the Pi host's network/time 
 | Wi-Fi SSID / password | Installer supplied if Wi-Fi | `OpenGate-LAN` / `REPLACE_WIFI_PASSWORD` | Managed by the OS; equivalent to ESP32 site Wi-Fi settings. Not needed if wired. |
 | Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed; not duplicated in application files. |
 | NTP server(s) | Site/OS configuration | `pool.ntp.org` | OS-managed time service; synchronized UTC wall clock required for v1. |
-| Config file selection | Per-service installed path (§3.3–3.4) | `/etc/opengate/validator.json` | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
+| Config file selection | Per-service installed path (§3.3–3.4, §3.6) | `/etc/opengate/validator.json` | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
 | Service accounts / units | Independent per service | `opengate-validator` / `opengate-validator.service` | systemd; installed accounts and units defined during implementation. |
 | Secret-bearing application file permissions | `0600` recommended | `0600` | Service account and authorized administrators only; keep outside version control. |
 
@@ -147,13 +147,26 @@ The broker is Eclipse Mosquitto, configured separately from OpenGate application
 
 The broker does not have a gate `area`, OpenGate `role`, `client_id`, or per-application JSON file; accounts and topic ACLs express those deployment identities. Reference config examples must contain no actual passwords. A detailed native broker implementation and ACL matrix remain M0/M1 deliverables; do not treat this summary as a complete broker specification.
 
-### 3.6. Future full Code Manager (Heltec ESP32-S3 + SX1262)
+### 3.6. Stub Logger (Raspberry Pi 5)
+
+Role: `logger` (fixed). Inherits the common application fields and Pi OS settings. See [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) for subscription validation, site enrichment, diagnostic contract and append behavior.
+
+| Configuration field / deployment setting | Type | Default / entry policy | Sample value | Requirements |
+| --- | --- | --- | --- | --- |
+| `site` | String | Installer supplied | `"hoa-demo"` | 1–128 printable UTF-8 bytes, no control characters; installation identifier distinct from gate area. Inject only when missing in received JSON. |
+| `log_topics` | Array of strings | Installer supplied | `["hoa/gate/main/audit/keycode","hoa/gate/main/actuator/cmd/open","hoa/gate/main/actuator/result","hoa/gate/main/log/+"]` | Nonempty list of unique valid MQTT filters scoped to configured area. Exclude credential inputs, `auth/#` and any filter matching those topics. |
+| `log_file` | Absolute filesystem path | Installer supplied | `"/var/log/opengate/main.jsonl"` | One writer, append-only complete records, access restricted to service account/administrators. |
+| Configuration file location | Path, CLI/deployment setting | Recommended: `/etc/opengate/logger.json` | `/etc/opengate/logger.json` | Override with `--config <path>`; not a JSON field. |
+
+The JSON Lines format is fixed; no automatic rotation, remote upload or retention settings are required in the stub. Other nodes require no additional configuration to publish their own diagnostic objects on `hoa/gate/<area>/log/<node_id>`.
+
+### 3.7. Future full Code Manager (Heltec ESP32-S3 + SX1262)
 
 Role: `code_manager` (fixed). Future MCU project inherits common ESP32 parameters in §2.1–2.2 as applicable. No v1 defaults or configuration field names have been agreed for upstream credential source endpoints/identity, remote index/hash options, LoRa frequency/channel/modulation, addressing, retry, power or time distribution. These are deferred to the future manager and offline-time specifications; do not invent operational defaults or ask the v1 stub to implement them.
 
 ## 4. Raspberry Pi configuration and deployment
 
-Each v1 application service reads a UTF-8 JSON configuration file at startup. Recommended installed paths: `/etc/opengate/validator.json` and `/etc/opengate/code-manager.json`; support a `--config <path>` override for development/test and multiple deployments. Use the same applicable field names/types/defaults as §2–3. Wi-Fi association, hostname/mDNS and NTP are **OS-managed** on the Pi (including SSID/password if it uses Wi-Fi); do not duplicate those secrets in each app file. The two applications do not require ESP32 web/OTA/setup-AP fields. The MQTT broker is configured in its own native broker configuration, password and ACL files.
+Each v1 application service reads a UTF-8 JSON configuration file at startup. Recommended installed paths: `/etc/opengate/validator.json`, `/etc/opengate/code-manager.json`, and `/etc/opengate/logger.json`; support a `--config <path>` override for development/test and multiple deployments. Use the same applicable field names/types/defaults as §2–3. Wi-Fi association, hostname/mDNS and NTP are **OS-managed** on the Pi (including SSID/password if it uses Wi-Fi); do not duplicate those secrets in each app file. The three Pi applications do not require ESP32 web/OTA/setup-AP fields. The MQTT broker is configured in its own native broker configuration, password and ACL files.
 
 Illustrative Validator config (non-working placeholder credentials; replace before use):
 
@@ -171,7 +184,7 @@ Illustrative Validator config (non-working placeholder credentials; replace befo
 }
 ```
 
-Provide sample files with placeholders only, including the sample values for each applicable field in §§2–3, documented setup instructions, and startup diagnostics identifying invalid field names without logging values of secrets. Installed secret-bearing files must be outside version control and readable only by the service account and authorized administrators (e.g., mode 0600 owned by the service user). Use independent service users and systemd units; configuration changes take effect on restart, not partial live reload. Reject missing/invalid files and do not process events or issue commands until valid configuration and the node's readiness requirements are satisfied. The Pi service starts again after a restart with its persistent state intact. Both services must tolerate startup before the broker and reconnect without manual intervention.
+Provide sample files with placeholders only, including the sample values for each applicable field in §§2–3, documented setup instructions, and startup diagnostics identifying invalid field names without logging values of secrets. Installed secret-bearing files must be outside version control and readable only by the service account and authorized administrators (e.g., mode 0600 owned by the service user). Use independent service users and systemd units; configuration changes take effect on restart, not partial live reload. Reject missing/invalid files and do not process events or issue commands until valid configuration and the node's readiness requirements are satisfied. The Pi service starts again after a restart with its persistent state intact, when that role has persistent state. All Pi application services must tolerate startup before the broker and reconnect without manual intervention.
 
 ## 5. Verification
 
@@ -190,8 +203,8 @@ These values are collected from the current behavior/wire requirements for imple
 | --- | --- | --- |
 | MQTT topic namespace | `hoa/gate/<area>/...` | Architecture §4 |
 | MQTT protocol | 3.1.1 in v1 | Implementation plan §2 |
-| Operational message QoS | 1 where specified for event, feedback, block, inventory, open and result | Node MQTT contracts |
-| Retained messages | Designated state/status/inventory; never retain keypad events/feedback, code block updates, open commands or results | Architecture §4 and node specs |
+| Operational message QoS | 1 where specified for event, feedback, block, inventory, open, result, audit and diagnostics | Node MQTT contracts |
+| Retained messages | Designated state/status/inventory; never retain keypad events/feedback, code block updates, open commands, results, audit decisions or diagnostic records | Architecture §4 and node specs |
 | Operational sessions | Clean/nonpersistent; no queued operational commands across disconnect | Actuator §4, Keypad §5, Validator §4–5 |
 | Wall-clock timestamp | Nonnegative safe integer (maximum 9007199254740991), UTC Unix epoch milliseconds (not uptime) | Architecture §4; Actuator §4 |
 | Maximum permitted future clock skew for events/commands/feedback | 1000 ms inclusive | Validator §4, Actuator §4, Keypad §3.3 |
@@ -200,6 +213,8 @@ These values are collected from the current behavior/wire requirements for imple
 | Max command producer ID length | 64 UTF-8 bytes | Actuator §4 |
 | Max reason string length | 128 UTF-8 bytes | Keypad §5; Actuator §4 |
 | Minimum supported inventory JSON payload | 4096 bytes plus MQTT overhead | Validator §3.3 |
+| Diagnostic topic | `hoa/gate/<area>/log/<node_id>`; non-retained JSON, own topic only | Logger §5 |
+| Logger output | UTF-8 JSON Lines, add top-level `site` only if absent | Logger §4 |
 | Node status payload | `online` on connect / retained LWT `offline` | Architecture §4 and node specs |
 | Topology | One authoritative manager, one decision-producing Validator and one physical Actuator per area; multiple keypads permitted | Implementation plan §1 |
 
@@ -306,5 +321,5 @@ The following are implementation/deployment decisions or intentionally deferred 
 | Native broker paths, persistence flush/restart settings, full ACL matrix | Pi 5 | Finalize during M0/M1; see §3.5. |
 | Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet. |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |
-| Remote source parameters, remote hash/index, LoRa RF and timing parameters | Future Heltec Code Manager | Explicitly deferred; see §3.6. |
+| Remote source parameters, remote hash/index, LoRa RF and timing parameters | Future Heltec Code Manager | Explicitly deferred; see §3.7. |
 

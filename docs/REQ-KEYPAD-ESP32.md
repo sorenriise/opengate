@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.4)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.5)
 
 ## 1\. Purpose & Architectural Role
 
@@ -118,7 +118,7 @@ The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NT
   * **Topic:** `hoa/gate/<area>/<node_id>/status`  
   * **Payload:** `"online"` when connected; Last Will and Testament (LWT) set to `"offline"` (`retain: true`).  
 * **MQTT Client Rules:**  
-  * Unique `client_id` and configured broker credentials/ACLs (publish to `.../keypad/event` and its own `.../status` topic; subscribe to its area's `.../keypad/feedback` topic).  
+  * Unique `client_id` and configured broker credentials/ACLs (publish to `.../keypad/event`, its own `.../status` and its own `.../log/<node_id>` diagnostic topic per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5; subscribe to its area's `.../keypad/feedback` topic).  
   * Non-blocking Wi-Fi and MQTT reconnection with backoff; do not block local keypad scanning or backlight feedback when the broker is temporarily unreachable.
 
 ---

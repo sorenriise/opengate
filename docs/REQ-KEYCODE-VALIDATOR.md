@@ -1,4 +1,4 @@
-# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.5)
+# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.6)
 
 ## 1\. Purpose & Architectural Role
 
@@ -122,11 +122,11 @@ Only the local push/inventory mechanism is required in v1. The future Code Manag
 4. **On a match with a fresh, well-formed event and active MQTT connection (valid):**  
    * Publish structured `accepted` feedback to `hoa/gate/<area>/keypad/feedback` immediately when the credential decision is made (no blocking wait for the Actuator).  
    * Publish the open command to `hoa/gate/<area>/actuator/cmd/open` according to the normative contract in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4. For the same logical event, set both `cmd_id` and `source_event_id` to the original globally unique keypad `event_id`; set `issued_at` to the event's UTC epoch-millisecond `timestamp` and `expires_at` to that timestamp + 5000 ms. Use the configured Validator node ID in `validator_id` and `reason = "keycode_match"`. Do not refresh those IDs or times on duplicate processing/retries. Recheck the deadline before publishing; a previously accepted credential is not evidence of successful RF transmission. Never queue an open command for submission after reconnect.  
-   * Publish audit log record to `hoa/gate/<area>/audit/keycode`.  
+   * Publish the credential-free audit record to `hoa/gate/<area>/audit/keycode` per §5, independently of the Logger.  
 5. **On no match, invalid or stale payload, unavailable MQTT/clock, or local table recovery not yet complete (rejected):**  
    * Publish structured `rejected` feedback to `hoa/gate/<area>/keypad/feedback` when connectivity and timestamping permit and the original event has usable `node_id` and `event_id` values. If the event cannot be correlated, do not invent identifiers or broadcast a rejection for other keypads.  
    * Do **not** publish to `actuator/cmd/open`.  
-   * Publish audit log record to `hoa/gate/<area>/audit/keycode`.
+   * Publish the credential-free audit record per §5 when connected; if disconnected, report locally without submitted credentials. Do not queue an old audit record for reconnect.
 
 ---
 
@@ -141,8 +141,10 @@ Only the local push/inventory mechanism is required in v1. The future Code Manag
   * `hoa/gate/<area>/keypad/feedback` — required structured JSON `{ event_id, node_id, status: "accepted" | "rejected", reason, timestamp }`, QoS 1, not retained; see Keypad §5 for field types. Echo the original event ID and originating keypad ID; the timestamp is the synchronized UTC decision time in integer milliseconds, not the input-event timestamp. Use `keycode_match` for acceptance and `invalid_code`, `malformed_event`, `stale_event`, or `not_ready` as applicable for rejection. Publish promptly; the keypad independently discards feedback after its two-second pending response deadline or if timestamp age is at least two seconds. Do not queue feedback for later reconnect. MQTT retries preserve the original message. Keypad feedback acknowledges the validator decision only, not gate position; the five-second command freshness contract remains unchanged.  
 * **Published Gate Command (valid only):**  
   * `hoa/gate/<area>/actuator/cmd/open` — `{ cmd_id, issued_at, expires_at, source_event_id, validator_id, reason }`, QoS 1, not retained; clean/nonpersistent command session and no offline command queue per Actuator §4.  
-* **Published Audit Record (all decisions):**  
-  * `hoa/gate/<area>/audit/keycode` — `{ event_id, timestamp, code, decision: "accepted" | "rejected", block_index, entry_meta, validator_id }`  
+* **Published Audit Record (each decision when connected, QoS 1, not retained):**  
+  * `hoa/gate/<area>/audit/keycode` — JSON object `{ event_id, node_id, timestamp, decision, reason, block_index, entry_meta, validator_id }`. Never include the submitted `code`, its numerical representation, hashes of it or credential block data. The Logger writes this JSON as received, adding `site` only when missing (see [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md)).  
+  * `event_id` and `node_id` echo the usable original event identifiers or JSON null individually when missing/malformed. `decision` is `accepted` or `rejected`; `reason` uses the same diagnostic reason as the corresponding feedback decision (even when feedback cannot be delivered). `block_index` and `entry_meta` are the matched block index and opaque 10-bit metadata for accepted decisions, otherwise JSON null. `validator_id` is the configured Validator ID. `timestamp` is the current synchronized UTC decision time in integer epoch milliseconds; omit this field only if the wall clock is unavailable. All other fields are required. This record distinguishes a credential decision from gate motion. Delivery is best effort; MQTT retries may duplicate a record.  
+* **Operational Diagnostics:** Publish boot/error/recovery objects to own `hoa/gate/<area>/log/<node_id>` per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5; no raw access codes or inventories in diagnostics.  
 * **Node Status (`retain: true`):**  
   * `hoa/gate/<area>/<node_id>/status` — `"online"` / LWT `"offline"`
 
@@ -158,7 +160,7 @@ Per the architecture's testing mandate, the coding agent must implement and run 
   * Independently install any index (including 0 and 49) without waiting for metadata; verify that other blocks remain unchanged. Test explicit all-zero replacements, duplicates that do not rewrite storage or trigger extra reports, persistence failure/power interruption, reboot recovery, and empty treatment of missing/corrupt blocks.  
   * SHA-256 test vectors from §3.3; verify all 50 hashes in index order, hashes of the stored raw bytes and zero blocks, updated digest only after successful installation, report schema and exact scheduling (connect, monotonic 30-minute interval, coalesced reports within 5 seconds after changes, and reconnect with current rather than obsolete inventory).  
   * Feedback contract tests: original keypad ID/event ID echoed, correct decision timestamp and reason, no retained or bare-string response, no response with invented correlation for malformed events, no feedback queue after disconnect, and correct latency-independent behavior (no wait for Actuator result).  
-  * Validation outcomes (fresh match → feedback + `cmd/open` + audit; miss/malformed/stale → feedback + audit, never `cmd/open`). Verify exact command ID/time derivation from the original keypad event; duplicate event processing or two trusted validators processing the same event must not produce a new logical command ID or refreshed expiry. Test exact 5-second expiry and 1-second future-skew boundaries, invalid timestamps/IDs, and broker loss with no queued open command.  
+  * Validation outcomes (fresh match → feedback + `cmd/open` + audit; miss/malformed/stale → feedback + audit where permitted, never `cmd/open`). Verify the credential-free audit schema, matching identifiers/reason, null matched fields for rejections, optional timestamp only when clock invalid, correlation without raw codes and no audit replay on reconnect. Verify exact command ID/time derivation from the original keypad event; duplicate event processing or two trusted validators processing the same event must not produce a new logical command ID or refreshed expiry. Test exact 5-second expiry and 1-second future-skew boundaries, invalid timestamps/IDs, and broker loss with no queued open command.  
 * **Integration tests:**  
   * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and inventory reconciliation. Start the manager before the validator and vice versa; verify an initially empty Validator obtains Block 0, preloaded unmatched blocks (including nonzero indices) are repaired, invalid/retained block messages do not overwrite installed blocks, and failed/missed transfers are repaired at the next report. Restart either service or the broker and check recovery. Verify valid persisted codes remain usable with the manager offline or during reconciliation, while empty/corrupt/unprovisioned blocks never produce a match. Verify inventory ACL isolation across validators and areas.  
 * **Runtime / bench checks:**  
