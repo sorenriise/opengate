@@ -1,4 +1,4 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.6)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.7)
 
 ## 1\. Purpose & Scope
 
@@ -55,7 +55,7 @@ The configured UI (including overview and scans) requires a web administrator pa
 
 ### 4.3. Commit & reboot
 
-Validate the entire candidate configuration on the device before saving (browser validation alone is insufficient). Persist a versioned configuration atomically in nonvolatile storage, leaving an intact old or new configuration after interrupted writes. Invalid submissions leave the current configuration and operation unchanged. A successfully committed change applies only after reboot; acknowledge the save before rebooting and return a clear reconnection instruction. Quiesce operational processing before reboot; use the node-specific disconnect/abort behavior, including forcing RF LOW and never resuming a command. Nothing but configuration is persisted (§7), so a reboot clears all runtime state; the Actuator's issued-before-boot rule prevents a command from repeating across the reboot. Never carry pending keypad feedback or outgoing commands across reboot. If a new configuration cannot connect, use the recovery path in §4.1.
+Validate the entire candidate configuration on the device before saving (browser validation alone is insufficient). Persist a versioned configuration atomically in nonvolatile storage, leaving an intact old or new configuration after interrupted writes. Invalid submissions leave the current configuration and operation unchanged. A successfully committed change applies only after reboot; acknowledge the save before rebooting and return a clear reconnection instruction. Quiesce operational processing before reboot; use the node-specific disconnect/abort behavior, including forcing RF LOW and never resuming a command. Nothing but configuration is persisted (§7), so a reboot clears all runtime state; the Actuator uses the existing expiry and issued-before-boot time guards after clock synchronization (§4.3 of the Actuator specification), rather than persistent command IDs. Never carry pending keypad feedback or outgoing commands across reboot. If a new configuration cannot connect, use the recovery path in §4.1.
 
 ---
 
@@ -69,6 +69,7 @@ Validate the entire candidate configuration on the device before saving (browser
 ## 6\. Time Synchronization (NTP)
 
 * **v1 deployment assumption:** Internet access and a reachable NTP server are available. ESP32 nodes synchronize their wall clocks via the configured NTP server(s), non-blockingly, before publishing time-dependent MQTT messages or processing time-dependent authorization commands. The Raspberry Pi and other software nodes likewise have NTP-synchronized clocks.
+* **Clock after restart:** If the device cannot establish valid UTC after a reboot, inhibit time-dependent operation until NTP synchronization succeeds. Once synchronization and the role's other readiness checks pass, use the existing time guards; no extra fixed startup wait is required. A hardware RTC may be evaluated if needed for future deployments, but is not required in v1. Do not use an unsynchronized RTC or uptime as valid UTC.
 * **Timestamping:** All MQTT wall-clock timestamps are JSON integers representing UTC Unix epoch milliseconds, including `timestamp`, `issued_at`, and `expires_at`. Uptime or monotonic values must not be substituted for an absolute wall-clock timestamp.
 * **Local timing:** Use a monotonic clock for keypad timeouts, feedback animation, Wi-Fi/MQTT backoff, and watchdog-related scheduling; RF waveform scheduling uses microsecond resolution.
 * **Operational diagnostics:** All configured ESP32 nodes publish a best-effort initial boot diagnostic and relevant fault/recovery records on their own `hoa/gate/<area>/log/<node_id>` topic per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Untimestamped diagnostics are allowed when the wall clock is invalid (omit `timestamp`); they do not enable authorization or actuation. Never publish secrets or block local operation waiting for logging.
@@ -82,6 +83,7 @@ ESP32 nodes have only internal flash, which wears out with repeated writes. Ther
 
 * **Only configuration is persisted** in nonvolatile storage (NVS): the committed configuration of §4.3, including its secrets and the setup AP password. It is written only when an administrator saves a configuration or a recovery command resets credentials.
 * **Everything else stays in RAM** and is lost on reboot: pending keypad submissions and feedback, the Actuator's consumed-ID store, counters shown on the Overview tab, diagnostics and any log or trace output. All requests are ephemeral (seconds), so nothing operational needs to survive a reboot.
+* **Reconnect is not a reboot:** Wi-Fi roaming, loss and MQTT reconnects do not clear the Actuator's RAM consumed-ID store. Discard queued application deliveries/publications from the disconnected MQTT generation, invalidate pending Keypad feedback on observed loss, and reestablish subscriptions before operational processing, following Implementation Plan §2.
 * **No logging to flash.** Diagnostics go to MQTT ([REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5) and to the USB serial console only. "Report locally" in the node specifications means the serial console and RAM counters, never a flash file.
 * Firmware updates (OTA or USB) write flash by nature; that is not runtime logging.
 
