@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.5)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.6)
 
 ## 1\. Purpose & Architectural Role
 
@@ -107,7 +107,7 @@ All topics follow the architecture namespace (`hoa/gate/<area>/...`, e.g., `hoa/
 }
 ```
 
-The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NTP-synchronized wall clock at submission time, per [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6. The `code` remains a string, preserving original length and leading zeroes. The configured `node_id` is unique within the area (1–64 ASCII letters, digits, underscores or hyphens). Each completed logical entry receives a globally unique `event_id` (e.g. a UUID, at most 128 UTF-8 bytes) within the gate area, including across node restarts. All delivery retries for one entry retain the original ID and timestamp because the Validator derives a stable, short-lived open command from them. Never assign a new ID or timestamp to retry an old submission.
+The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NTP-synchronized wall clock at submission time, per [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6. The `code` remains a string, preserving original length and leading zeroes. The configured `node_id` is unique within the area (1–64 ASCII letters, digits, underscores or hyphens). Each completed logical entry receives a globally unique `event_id` (e.g. a random UUID, at most 128 UTF-8 bytes) within the gate area, including across node restarts. Generate it from random bits, not from a counter kept in flash. All delivery retries for one entry retain the original ID and timestamp because the Validator derives a stable, short-lived open command from them. Never assign a new ID or timestamp to retry an old submission.
 
 * **Keypad Feedback (subscribed, QoS 1, not retained):**
   * **Topic:** `hoa/gate/<area>/keypad/feedback`
@@ -118,7 +118,7 @@ The example `timestamp` is an integer in UTC Unix epoch milliseconds; use the NT
   * **Topic:** `hoa/gate/<area>/<node_id>/status`  
   * **Payload:** `"online"` when connected; Last Will and Testament (LWT) set to `"offline"` (`retain: true`).  
 * **MQTT Client Rules:**  
-  * Unique `client_id` and configured broker credentials/ACLs (publish to `.../keypad/event`, its own `.../status` and its own `.../log/<node_id>` diagnostic topic per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5; subscribe to its area's `.../keypad/feedback` topic).  
+  * Unique `client_id` and the shared site broker login (publish only to `.../keypad/event`, its own `.../status` and its own `.../log/<node_id>` diagnostic topic per [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5; subscribe to its area's `.../keypad/feedback` topic).  
   * Non-blocking Wi-Fi and MQTT reconnection with backoff; do not block local keypad scanning or backlight feedback when the broker is temporarily unreachable.
 
 ---
@@ -133,6 +133,6 @@ Per the architecture's testing mandate, the coding agent must implement and run 
   * Verify simulated GPIO scheduler traces for key pulse, five slow and three fast blinks, pattern duration/priority and rejection coalescing; prove no blocking waits and steady ON at completion. Simulate debouncing, held keys, multi-key lockout/release and safe scan-state transitions.
   * No event on disconnected/not-ready submission; timeout/rejection on disconnect or invalid clock while pending; no queue or new ID on automatic reconnect/retry.
 * **Integration / harness tests:**
-  * Against an isolated local MQTT broker, verify exact QoS 1 non-retained event and feedback schemas, LWT/status, feedback topic ACL subscriptions, two keypads receiving the same area topic (only the initiating keypad displays feedback), QoS duplicate delivery (no double animation/submission), delay/drop feedback and disconnect/reconnect. Assert pending and display timing with an injectable clock.
+  * Against an isolated local MQTT broker, verify exact QoS 1 non-retained event and feedback schemas, LWT/status, feedback topic subscription, two keypads receiving the same area topic (only the initiating keypad displays feedback), QoS duplicate delivery (no double animation/submission), delay/drop feedback and disconnect/reconnect. Assert pending and display timing with an injectable clock.
 * **Hardware / bench checks:**
   * Verify safe 7-GPIO matrix scanning during multiple held keys, no GPIO contention, stable debounce/release behavior, 1-GPIO backlight timing and polarity, and watchdog stability during sustained input/network loss.

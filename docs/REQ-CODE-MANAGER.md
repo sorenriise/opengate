@@ -1,4 +1,4 @@
-# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.5)
+# REQ-CODE-MANAGER.md — Stub Code Manager Specification (v0.6)
 
 ## 1\. Purpose & Architectural Role
 
@@ -41,7 +41,7 @@ There is no directed per-validator transfer; all Validator subscribers in the ar
 
 ### 3.3. Node status
 
-On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retained LWT `"offline"`. Node connectivity and matching inventory are distinct observations. Use broker ACLs for credential-topic authorization: write the block topic, own status and own `hoa/gate/<area>/log/<node_id>` diagnostic topic only, and read the area's inventory topics. Emit boot/fault/recovery diagnostics according to [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Do not log raw credentials or inventory hashes in ordinary diagnostics.
+On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retained LWT `"offline"`. Node connectivity and matching inventory are distinct observations. Publish only the block topic, own status and own `hoa/gate/<area>/log/<node_id>` diagnostic topic, and subscribe only to the area's inventory topics (a role rule; the broker uses one shared login without topic ACLs in v1). Emit boot/fault/recovery diagnostics according to [REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5. Do not log raw credentials or inventory hashes in ordinary diagnostics.
 
 ---
 
@@ -51,7 +51,7 @@ On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retain
 * Design intent for later versions: the manager obtains a compact remote index block containing a partial SHA digest for each code block (a light Merkle-style hash index), uses that index to identify changed/missing blocks, and retrieves changed full blocks from the remote credential source. The remote source is expected to push change notifications or updated data in the normal case. A future manager may additionally compare indexes to recover from missed remote changes.
 * The manager, not the Validator, owns upstream comparison, change discovery, downloads, verification, and retry. Once a replacement is verified and becomes the manager's desired block, it is pushed locally using §3.1; existing local inventory reconciliation remains independent of upstream source and transport.
 * The remote index's hash algorithm/truncation, byte layout, version ordering, authentication/verification, fetch and push protocols, and LoRa transfer are intentionally deferred. The full SHA-256 digest used for the local Validator inventory does not constrain the eventual compact remote index. Dynamic revocation and multi-block transaction/freshness guarantees are not supplied by the static stub or periodic reconciliation.
-* Use a unique `client_id` and respect the per-area ACLs in §3.3.
+* Use a unique `client_id`, the shared site broker login, and the topic rules in §3.3.
 
 ---
 
@@ -60,4 +60,4 @@ On `hoa/gate/<area>/<node_id>/status`, publish `"online"` on connect with retain
 Per the architecture's testing mandate, the coding agent must implement and run automated tests as part of delivering this stub:
 
 * **Unit tests:** Verify exact packed words and wire bytes in Validator §2, 200-byte Block 0 sizing, 48 all-zero padding words, standard padded Base64 length of 268 characters, CRC-32 for Block 0 and the empty block, SHA-256 vectors, and exact JSON field names and types from Validator §3. For a matching 50-entry inventory, publish no corrections. For an all-empty inventory, publish only Block 0 as correction; for a mismatch at a normally empty index, send an explicit zero block. Cover multiple mismatches, malformed reports, mismatched node IDs, incorrect digest lengths or array size, and separate inventories from multiple Validators.
-* **Integration tests:** Against an isolated local MQTT broker, verify non-retained QoS 1 block publishing and retained per-Validator inventory at QoS 1, startup in either order, manager/Validator restart and broker reconnect. Simulate missed updates and a stale cached nonempty block, including Blocks 1–49; verify corrective publication and subsequent matching inventory. Assert unchanged blocks are not republished in response to matching reports; duplicate repairs do not cause a publication loop. Use injected elapsed time to exercise the 30-minute period and post-install reports without waiting in real time. Confirm the two synthetic credentials are accepted, different-length representations and nonmatching codes rejected, existing valid blocks remain available during manager outages, and an empty or corrupted block cannot authorize. Verify credential-topic ACLs prevent cross-area access and false inventory publication for another Validator.
+* **Integration tests:** Against an isolated local MQTT broker, verify non-retained QoS 1 block publishing and retained per-Validator inventory at QoS 1, startup in either order, manager/Validator restart and broker reconnect. Simulate missed updates and a stale cached nonempty block, including Blocks 1–49; verify corrective publication and subsequent matching inventory. Assert unchanged blocks are not republished in response to matching reports; duplicate repairs do not cause a publication loop. Use injected elapsed time to exercise the 30-minute period and post-install reports without waiting in real time. Confirm the two synthetic credentials are accepted, different-length representations and nonmatching codes rejected, existing valid blocks remain available during manager outages, and an empty or corrupted block cannot authorize. Verify the manager ignores inventories whose `validator_id` does not match the topic suffix and never acts on another area's topics.
