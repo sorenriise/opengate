@@ -1,4 +1,4 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.5)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.6)
 
 ## 1\. Purpose & Scope
 
@@ -10,7 +10,7 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 
 ## 2\. Wi-Fi & MQTT Connectivity
 
-* **Transport:** ESP32 nodes communicate with the Raspberry Pi MQTT broker over Wi-Fi, assuming all nodes and the broker reside on the same subnet.  
+* **Transport:** ESP32 nodes communicate with the Raspberry Pi MQTT broker over Wi-Fi, assuming all nodes and the broker reside on the same subnet. The Wi-Fi is a private, dedicated WPA2/WPA3 system network; MQTT runs without TLS on it ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §6).  
 * **Candidate Lists:** Configuration stores an ordered/indexed list of valid **Wi-Fi SSIDs** (with corresponding credentials) and a list of candidate **MQTT broker IP addresses** (with port).  
 * **RSSI-Based AP Selection:**  
   * Perform a Wi-Fi scan and rank candidate APs by **strongest RSSI first**.  
@@ -19,7 +19,7 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 * **Failure Recovery:**  
   * If AP association/connection fails across the candidate set, the Wi-Fi layer must **restart and re-initialize** (non-blocking backoff \+ clean re-init) rather than hanging indefinitely.  
   * MQTT reconnection must also be non-blocking and cycle through the configured broker IP list if a host is unreachable.
-* **MQTT client library:** espMqttClient, with the required settings and threading rules in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 (Arduino MQTT adapter). Broker accounts use the node ID as username ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2).
+* **MQTT client library:** espMqttClient, with the required settings and threading rules in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 (Arduino MQTT adapter). All nodes use the shared site broker login ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2).
 
 ---
 
@@ -40,7 +40,7 @@ The local configuration interface is common to all ESP32 firmware, with role-spe
 * Protect the setup AP with WPA2 using the setup AP password. Until a valid configuration has been committed, this is the shared default `12345678`. The administrator can change it with the `setup_ap_password` field in the Configuration tab; the configured value then protects the recovery AP. The USB/serial recovery command restores the default. The default is shared by all devices: anyone within Wi-Fi range who knows it can configure an unprovisioned board, so perform first-boot setup in a controlled location.
 * While uninitialized or explicitly in setup/recovery, disable operational event/command processing and OTA; the actuator's RF output must remain LOW. The web UI must remain usable without Internet, NTP, or a broker. Wi-Fi scans must work while the setup AP serves the UI; use asynchronous scanning with AP/station capability as needed, without blocking the HTTP server or watchdog.
 * Save and reboot into station mode as prescribed in §4.3. Once configured, normally disable the setup AP and serve the same UI on the station IP/mDNS name per §3. All three tabs remain available in normal operation.
-* A configured unit that cannot obtain a station IP from any candidate for 120 consecutive seconds after boot or loss of association must enter the protected recovery AP mode, preserving the last committed configuration. Reattempt station connection with backoff while offering recovery; after a station IP is successfully obtained, stop the AP before enabling operational MQTT traffic and return to normal operation. If the candidate LAN overlaps the setup subnet, do not attempt to serve/route normal LAN traffic across conflicting AP and station subnets; stop the AP before enabling station services. Broker unavailability or NTP failure alone does not start a recovery AP. Support a documented USB/serial command to force setup even if Wi-Fi is available; forced setup remains in effect until an explicit save/reboot or exit/reboot. A physical USB/serial recovery command may reset administrative credentials and the setup AP password (to the default) if necessary; it must not clear actuator consumed IDs or credential stores.
+* A configured unit that cannot obtain a station IP from any candidate for 120 consecutive seconds after boot or loss of association must enter the protected recovery AP mode, preserving the last committed configuration. Reattempt station connection with backoff while offering recovery; after a station IP is successfully obtained, stop the AP before enabling operational MQTT traffic and return to normal operation. If the candidate LAN overlaps the setup subnet, do not attempt to serve/route normal LAN traffic across conflicting AP and station subnets; stop the AP before enabling station services. Broker unavailability or NTP failure alone does not start a recovery AP. Support a documented USB/serial command to force setup even if Wi-Fi is available; forced setup remains in effect until an explicit save/reboot or exit/reboot. A physical USB/serial recovery command may reset administrative credentials and the setup AP password (to the default) if necessary; it must not erase other committed configuration.
 * A provisioned recovery UI continues to require the configured web administrator password. The first-boot UI is reachable only on the protected setup AP; setting a web administrator password is mandatory before committing the first configuration.
 
 ### 4.2. Web interface
@@ -55,14 +55,14 @@ The configured UI (including overview and scans) requires a web administrator pa
 
 ### 4.3. Commit & reboot
 
-Validate the entire candidate configuration on the device before saving (browser validation alone is insufficient). Persist a versioned configuration atomically in nonvolatile storage, leaving an intact old or new configuration after interrupted writes. Invalid submissions leave the current configuration and operation unchanged. A successfully committed change applies only after reboot; acknowledge the save before rebooting and return a clear reconnection instruction. Quiesce operational processing before reboot; use the node-specific disconnect/abort behavior, including forcing RF LOW and never resuming a command. Ordinary configuration changes must not erase durable replay protection or credential state. Keep actuator consumed IDs scoped to the configured area and retained until their normal pruning deadline even if the area changes and later changes back. Never carry pending keypad feedback or outgoing commands across reboot. If a new configuration cannot connect, use the recovery path in §4.1.
+Validate the entire candidate configuration on the device before saving (browser validation alone is insufficient). Persist a versioned configuration atomically in nonvolatile storage, leaving an intact old or new configuration after interrupted writes. Invalid submissions leave the current configuration and operation unchanged. A successfully committed change applies only after reboot; acknowledge the save before rebooting and return a clear reconnection instruction. Quiesce operational processing before reboot; use the node-specific disconnect/abort behavior, including forcing RF LOW and never resuming a command. Nothing but configuration is persisted (§7), so a reboot clears all runtime state; the Actuator's issued-before-boot rule prevents a command from repeating across the reboot. Never carry pending keypad feedback or outgoing commands across reboot. If a new configuration cannot connect, use the recovery path in §4.1.
 
 ---
 
 ## 5\. Over-the-Air (OTA) Updates
 
 * **Authentication Required:** Every ESP32 node must enable **OTA firmware updates** in normal station operation protected by the **password set during initial configuration** (and updatable through the Configuration tab).  
-* **Safety:** Reject unauthenticated OTA attempts and preserve non-blocking operation / watchdog health during transfers. Do not begin an update during an active RF sequence; inhibit new operational submissions/commands while installing firmware and retain durable state across the update. An OTA restart must never resume a pending command.
+* **Safety:** Reject unauthenticated OTA attempts and preserve non-blocking operation / watchdog health during transfers. Do not begin an update during an active RF sequence; inhibit new operational submissions/commands while installing firmware and retain the committed configuration across the update. An OTA restart must never resume a pending command.
 
 ---
 
@@ -76,15 +76,27 @@ Validate the entire candidate configuration on the device before saving (browser
 
 ---
 
-## 7\. Testing & Verification Requirements
+## 7\. Flash Use and Runtime State
+
+ESP32 nodes have only internal flash, which wears out with repeated writes. Therefore:
+
+* **Only configuration is persisted** in nonvolatile storage (NVS): the committed configuration of §4.3, including its secrets and the setup AP password. It is written only when an administrator saves a configuration or a recovery command resets credentials.
+* **Everything else stays in RAM** and is lost on reboot: pending keypad submissions and feedback, the Actuator's consumed-ID store, counters shown on the Overview tab, diagnostics and any log or trace output. All requests are ephemeral (seconds), so nothing operational needs to survive a reboot.
+* **No logging to flash.** Diagnostics go to MQTT ([REQ-ARCHIVE-NODE.md](REQ-ARCHIVE-NODE.md) §5) and to the USB serial console only. "Report locally" in the node specifications means the serial console and RAM counters, never a flash file.
+* Firmware updates (OTA or USB) write flash by nature; that is not runtime logging.
+
+---
+
+## 8\. Testing & Verification Requirements
 
 Per the architecture's testing mandate, the coding agent must implement and run automated tests as part of delivering this common ESP32 layer:
 
 * **Unit tests (host-runnable / off-target):**  
   * AP scan ranking/sorting (strongest RSSI first, multi-AP same-SSID ordering, empty/filtered scan results).  
   * Config schema validation, serialization/persistence round-trips, and MQTT broker IP failover ordering.  
+  * Flash use: only a configuration save (or recovery reset) writes NVS; runtime operation, counters and diagnostics cause no flash writes.  
   * NTP-synchronized wall-clock timestamp formatting and separation of wall-clock and monotonic elapsed-time logic, using injected clocks.  
 * **Integration / harness tests:**  
   * Provisioning/HTTP handler tests: all three tabs, defaults and role fields, candidate validation and atomic commit/reboot, unchanged secret handling, authentication/CSRF, invalid configuration and power-loss recovery, and never rendering or logging secret values. Test both first-boot and configured paths, the default setup AP password before first configuration, a changed password protecting the recovery AP and its reset to the default by the USB/serial command, scan status/selection, recovery triggers and no RF/input events in setup mode. MQTT reconnect/failover tests against a local test broker.  
 * **Hardware / bench checks:**  
-  * Verify protected SoftAP + DHCP + `192.168.1.1:80` first-boot flow, Wi-Fi scanning from a browser while the AP is active, save/reboot and mDNS access to the same three tabs, multi-AP RSSI roaming (120-second re-scan, 10 dB switch threshold, no scan or switch during an active RF sequence or keypad feedback), automatic and physical recovery, recovery after wrong Wi-Fi credentials without loss of durable state, authenticated OTA upload, and successful NTP synchronization. Confirm scanning, web requests and provisioning do not cause unintended RF, blocked keypad feedback, watchdog resets or secret disclosure.
+  * Verify protected SoftAP + DHCP + `192.168.1.1:80` first-boot flow, Wi-Fi scanning from a browser while the AP is active, save/reboot and mDNS access to the same three tabs, multi-AP RSSI roaming (120-second re-scan, 10 dB switch threshold, no scan or switch during an active RF sequence or keypad feedback), automatic and physical recovery, recovery after wrong Wi-Fi credentials without loss of committed configuration, authenticated OTA upload, and successful NTP synchronization. Confirm scanning, web requests and provisioning do not cause unintended RF, blocked keypad feedback, watchdog resets or secret disclosure.

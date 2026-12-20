@@ -1,4 +1,4 @@
-# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.7)
+# REQ-KEYCODE-VALIDATOR.md — Keycode Validator Node Specification (v1.8)
 
 ## 1\. Purpose & Architectural Role
 
@@ -61,7 +61,7 @@ The only full-block update topic for v1 is `hoa/gate/<area>/auth/codes/block`. T
 | `payload_200b` | String, standard RFC 4648 Base64 with padding, no whitespace; decodes to exactly 200 bytes (268 encoded characters) |
 | `checksum` | String of exactly eight lowercase hexadecimal digits: CRC-32/ISO-HDLC of the 200 decoded bytes |
 
-CRC-32 parameters: width 32, polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial value `0xFFFFFFFF`, reflected input/output, final XOR `0xFFFFFFFF`. Check vector: ASCII `123456789` produces `cbf43926`. The checksum detects data corruption; it is not authentication. Publisher authorization is enforced by broker ACLs.
+CRC-32 parameters: width 32, polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial value `0xFFFFFFFF`, reflected input/output, final XOR `0xFFFFFFFF`. Check vector: ASCII `123456789` produces `cbf43926`. The checksum detects data corruption; it is not authentication. V1 relies on the trusted network for publisher authorization; the broker uses one shared login without topic ACLs.
 
 Messages use QoS 1 and MUST NOT be retained. The Validator subscribes at QoS 1, rejecting retained block messages delivered on subscription (including any legacy retained data). Reject malformed JSON, missing required fields, incorrect field types/values, out-of-range indices, invalid or noncanonical Base64, decoded lengths other than 200, checksum mismatches, or malformed entries. Do not mutate installed blocks when a message is rejected. Do not accept `block_number`, `auth/codes/update`, raw binary, or hex as alternate block contracts in v1.
 
@@ -90,7 +90,7 @@ Publish the actual active block hashes on `hoa/gate/<area>/auth/codes/inventory/
 | `validator_id` | Nonempty string; must equal the topic suffix |
 | `block_sha256` | Array of exactly 50 strings, element at position i describes active block i; each string is the full SHA-256 digest encoded as exactly 64 lowercase hexadecimal digits |
 
-Calculate each digest over exactly the canonical 200 raw bytes of the installed block, not Base64 text, JSON, timestamps, a CRC, or source revision. Hash even empty blocks as 200 zero bytes. Do not reuse a digest supplied by the manager; cache locally computed digests if desired and update them only when the corresponding installed bytes actually change. Construct each report from a consistent view of the local table's installed hashes. Configure the MQTT clients and broker to accept an inventory message with at least a 4096-byte JSON payload plus MQTT topic and protocol overhead; do not assume the small credential-block message size also accommodates inventories.
+Calculate each digest over exactly the canonical 200 raw bytes of the installed block, not Base64 text, JSON, timestamps, a CRC, or source revision. Hash even empty blocks as 200 zero bytes. Do not reuse a digest supplied by the manager; cache locally computed digests if desired and update them only when the corresponding installed bytes actually change. Construct each report from a consistent view of the local table's installed hashes. Serialize the inventory as compact JSON (no indentation or insignificant whitespace). Its maximum size is 3,479 bytes, about 3,645 bytes as a QoS 1 packet on a maximum-length topic, which fits the broker's 4096-byte packet limit ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §5).
 
 Test vectors for the inventory:
 
@@ -104,7 +104,7 @@ Report scheduling:
 * Publish periodically, every 30 minutes (1,800,000 ms), using an injectable monotonic elapsed-time clock. Keep scheduling nonblocking. A report on reconnect begins a new periodic interval; periodic publication does not require any changes.
 * After one or more actual block installations, publish a refreshed inventory within 5 seconds of the first change since the last report (coalesce further changes in that window). A periodic report in the same window may satisfy this requirement. Identical block messages do not themselves trigger another report. If disconnected, do not queue obsolete inventories; report the then-current table on reconnect.
 
-A retained report is only a record of a Validator's last advertised state, not proof of liveness; node status is separate. An inventory is not an authorization message and must not contain raw codes. Restrict inventory access to the authorized Code Manager for the area and do not write digests to ordinary audit logs; hashes are for equality checking, not authentication or confidentiality.
+A retained report is only a record of a Validator's last advertised state, not proof of liveness; node status is separate. An inventory is not an authorization message and must not contain raw codes. Only the area's Code Manager consumes inventories; do not write digests to ordinary audit logs; hashes are for equality checking, not authentication or confidentiality.
 
 ### 3.4. Reconciliation and scope boundary
 
@@ -162,6 +162,6 @@ Per the architecture's testing mandate, the coding agent must implement and run 
   * Feedback contract tests: original keypad ID/event ID echoed, correct decision timestamp and reason, no retained or bare-string response, no response with invented correlation for malformed events, no feedback queue after disconnect, and correct latency-independent behavior (no wait for Actuator result).  
   * Validation outcomes (fresh match → feedback + `cmd/open` + audit; miss/malformed/stale → feedback + audit where permitted, never `cmd/open`). Verify the credential-free audit schema, matching identifiers/reason, null matched fields for rejections, optional timestamp only when clock invalid, correlation without raw codes and no audit replay on reconnect. Verify exact command ID/time derivation from the original keypad event; duplicate event processing or two trusted validators processing the same event must not produce a new logical command ID or refreshed expiry. Test exact 5-second expiry and 1-second future-skew boundaries, invalid timestamps/IDs, and broker loss with no queued open command.  
 * **Integration tests:**  
-  * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and inventory reconciliation. Start the manager before the validator and vice versa; verify an initially empty Validator obtains Block 0, preloaded unmatched blocks (including nonzero indices) are repaired, invalid/retained block messages do not overwrite installed blocks, and failed/missed transfers are repaired at the next report. Restart either service or the broker and check recovery. Verify valid persisted codes remain usable with the manager offline or during reconciliation, while empty/corrupt/unprovisioned blocks never produce a match. Verify inventory ACL isolation across validators and areas.  
+  * Against an isolated local MQTT broker, verify end-to-end keypad event fan-out, block updates, feedback topics, `cmd/open` issuance, audit log emission on both accept and reject, and inventory reconciliation. Start the manager before the validator and vice versa; verify an initially empty Validator obtains Block 0, preloaded unmatched blocks (including nonzero indices) are repaired, invalid/retained block messages do not overwrite installed blocks, and failed/missed transfers are repaired at the next report. Restart either service or the broker and check recovery. Verify valid persisted codes remain usable with the manager offline or during reconciliation, while empty/corrupt/unprovisioned blocks never produce a match. Verify a maximum-size inventory is accepted by the broker's 4096-byte packet limit.  
 * **Runtime / bench checks:**  
-  * Verify Pi 5 systemd startup/restart recovery, file configuration and ACL enforcement.
+  * Verify Pi 5 systemd startup/restart recovery, file configuration and the shared broker login.
