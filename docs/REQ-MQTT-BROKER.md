@@ -1,4 +1,4 @@
-# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.2)
+# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.3)
 
 ## 1. Purpose and scope
 
@@ -73,7 +73,7 @@ log_type notice
 | ACL file | None | No topic separation in v1 (§2). |
 | `persistence` | `true`, saved every 60 s and on clean shutdown | Keeps retained status, inventory and actuator state across restarts. A crash may lose up to 60 s of retained changes; nodes republish status and inventory on reconnect, so this is acceptable. |
 | `max_packet_size` | `4096` | §5. Larger packets cause the broker to disconnect the sender. |
-| Sessions | Clients use clean sessions | The broker keeps no queued messages for disconnected clients. Offline queueing is forbidden by the node specs. |
+| Sessions | Clients use clean sessions | The broker keeps no queued messages for disconnected clients. Offline queueing is forbidden by the node specs, including the client library outbox. Both MQTT adapters must discard old-generation pending messages as defined in Implementation Plan §2. |
 | Retained messages | Enabled | Only status, inventory and actuator state are published retained; the node specs, not the broker, enforce this. |
 
 **File ownership:** `/etc/mosquitto/passwd` holds the hashed site password. Make it readable only by the broker's service account (e.g. owner `mosquitto`, mode `0600`) and keep it out of version control. The repository holds a placeholder example only (`projects/mqtt-broker/mosquitto.conf.example`). `/var/lib/mosquitto/` is writable by the broker only.
@@ -101,4 +101,5 @@ M1 broker tests run against an isolated broker using this configuration with a t
 * anonymous connection refused; wrong password refused; the shared account can publish and subscribe on the v1 topics;
 * a maximum-size compact inventory on a maximum-length topic is accepted; a packet above 4096 bytes disconnects the sender;
 * retained status and inventory survive a broker restart;
-* on the Pi: the service starts at boot, restarts after being killed, and the OpenGate services reconnect after a broker restart.
+* on the Pi: the service starts at boot, restarts after being killed, and the OpenGate services reconnect after a broker restart;
+* with the shared adapter integration harness, disconnect a producer before PUBACK and confirm its unacknowledged operational publication is not transmitted on the new connection; reject a publish while disconnected, discard any previous-generation incoming application work, then verify normal fresh traffic after re-subscription.
