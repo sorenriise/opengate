@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.7)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.8)
 
 ## 1. Scope
 
@@ -23,7 +23,7 @@ These fields appear in the ESP32 web configuration or the Pi JSON application fi
 | `schema_version` | Integer | `1` (fixed) | `1` | Read-only in the web UI; file must use supported revision 1. |
 | `role` | Enum string | Fixed by application | `"keypad"` | `keypad`, `actuator`, `validator`, `code_manager`, `logger`; read-only in UI, must match program/firmware. |
 | `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
-| `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. |
+| `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. Must not be one of the reserved topic-level names `keypad`, `actuator`, `auth`, `audit`, `log`, `gate`, `system`, `qr`, `alpr` or `status` (case-sensitive), so `hoa/gate/<area>/<node_id>/status` never collides with a functional topic. |
 | `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
 | `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"192.168.50.10","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
 | `mqtt_brokers[].host` | IPv4 address string | Installer supplied | `"192.168.50.10"` | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
@@ -213,7 +213,9 @@ These values are collected from the current behavior/wire requirements for imple
 | Maximum open-command lifetime | 5000 ms from original issuance; equality at expiry is too late | Actuator §4; Validator §4 |
 | Max event/command/source-event ID length | 128 UTF-8 bytes where specified | Keypad §5; Actuator §4 |
 | Max command producer ID length | 64 UTF-8 bytes | Actuator §4 |
-| Max reason string length | 128 UTF-8 bytes | Keypad §5; Actuator §4 |
+| Max reason string length | 128 UTF-8 bytes; Validator feedback/audit reasons are free-form diagnostics | Keypad §5; Actuator §4; Validator §5 |
+| Unknown JSON members in MQTT messages | Permitted and ignored by receivers (useful for future tracing); duplicate member names are malformed. Required members keep their specified types. Does not apply to configuration files, which reject unknown keys (§2). | All node MQTT contracts |
+| Wall clock | Assumed synchronized in v1 (OS-managed NTP on Pi/host; first NTP sync per boot on ESP32; LoRa later) | Implementation plan §2.2 |
 | MQTT maximum packet size | 4096 bytes; maximum compact inventory 3,479 bytes (about 3,645 as a packet) | Broker §5; Validator §3.3 |
 | ESP32 flash use | Configuration only; all runtime state and logs in RAM | ESP32 common §7 |
 | Diagnostic topic | `hoa/gate/<area>/log/<node_id>`; non-retained JSON, own topic only | Logger §5 |
@@ -322,7 +324,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | --- | --- | --- |
 | Station IP assignment policy (DHCP/static), exact Wi-Fi association/scan timeouts, retry/backoff schedule | ESP32 common | Nonblocking recovery required; no numeric defaults beyond the 120 s recovery threshold and the roaming values in §6.2. |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
-| NTP resynchronization interval, time-service implementation | Both platforms | Valid synchronized clock required; interval not specified. LoRa/extended offline clock policy deferred. |
+| NTP resynchronization interval, time-service implementation | Both platforms | Clocks assumed synchronized (§6.1); interval not specified. LoRa/extended offline clock policy deferred. |
 | Watchdog timeout, HTTP body-size/time limits and OTA transport/port | ESP32 common | Requirements define safety/authentication; exact implementation bounds/port not specified. |
 | Board profile, GPIO defaults, maximum allowed RF schedule/durations/repeats and storage capacity ceiling | ESP32-C3 boards | Verify actual hardware; installer supplies GPIOs; tested RF/resource limits required. |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
