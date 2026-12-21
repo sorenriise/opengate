@@ -215,7 +215,7 @@ These values are collected from the current behavior/wire requirements for imple
 | Max command producer ID length | 64 UTF-8 bytes | Actuator §4 |
 | Max reason string length | 128 UTF-8 bytes; Validator feedback/audit reasons are free-form diagnostics | Keypad §5; Actuator §4; Validator §5 |
 | Unknown JSON members in MQTT messages | Permitted and ignored by receivers (useful for future tracing); duplicate member names are malformed. Required members keep their specified types. Does not apply to configuration files, which reject unknown keys (§2). | All node MQTT contracts |
-| Wall clock | Assumed synchronized in v1 (OS-managed NTP on Pi/host; first NTP sync per boot on ESP32; LoRa later) | Implementation plan §2.2 |
+| Wall clock | Assumed synchronized and always valid on every node in v1 (OS-managed NTP on Pi/host; built-in RTC plus NTP on ESP32-C3/S3; LoRa later) | Implementation plan §2.2 |
 | MQTT maximum packet size | 4096 bytes; maximum compact inventory 3,479 bytes (about 3,645 as a packet) | Broker §5; Validator §3.3 |
 | ESP32 flash use | Configuration only; all runtime state and logs in RAM | ESP32 common §7 |
 | Diagnostic topic | `hoa/gate/<area>/log/<node_id>`; non-retained JSON, own topic only | Logger §5 |
