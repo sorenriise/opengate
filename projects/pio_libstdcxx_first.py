@@ -16,9 +16,14 @@ Import("env")  # noqa: F821  (provided by PlatformIO/SCons)
 
 libs = list(env.get("LIBS", []))  # noqa: F821
 for index, lib in enumerate(libs):
-    if str(lib).startswith("-lespressif__"):
-        libs.insert(index, "-lstdc++")
+    # "-lespressif__name" or "espressif__name", depending on the platform.
+    if "espressif__" in str(lib):
+        prefix = "-l" if str(lib).startswith("-l") else ""
+        libs.insert(index, prefix + "stdc++")
         env.Replace(LIBS=libs)  # noqa: F821
         break
 else:
-    raise RuntimeError("pio_libstdcxx_first.py: no SDK component in the link order")
+    raise RuntimeError(
+        "pio_libstdcxx_first.py: no SDK component in the link order; LIBS=%s"
+        % " ".join(str(lib) for lib in libs)[:1500]
+    )
