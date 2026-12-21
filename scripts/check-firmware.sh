@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Build both ESP32 firmware projects and verify the M0 build requirements:
 #
-#   1. projects/keypad and projects/actuator compile (no device needed, nothing
-#      is uploaded);
-#   2. every C++ file is compiled with -std=gnu++17 and the required
+#   1. every C++ file is compiled with -std=gnu++17 and the required
 #      espMqttClient setting (scripts/check_firmware_flags.py);
+#   2. projects/keypad and projects/actuator compile and link (no device
+#      needed, nothing is uploaded);
 #   3. both projects use the same libraries/opengate-core sources: after an
 #      edit to a shared source file, each project recompiles it.
 #
@@ -33,20 +33,25 @@ trap restore EXIT
 
 echo "== PlatformIO: $("$PIO" --version)"
 
+# The compile database lists the exact command for every source file, so the
+# flags are checked first: a wrong flag is then reported plainly instead of as
+# a compile error.
+flag_args=()
 for project in "${projects[@]}"; do
-  echo "== Building projects/$project"
-  "$PIO" run -d "projects/$project"
   echo "== Exporting compile database for projects/$project"
   "$PIO" run -d "projects/$project" -t compiledb > "$log_dir/$project-compiledb.log" 2>&1 \
     || { cat "$log_dir/$project-compiledb.log"; exit 1; }
+  grep -E '^(PLATFORM:|HARDWARE:| - |\|-- )' "$log_dir/$project-compiledb.log" || true
+  flag_args+=("projects/$project/compile_commands.json")
 done
 
 echo "== Checking compiler flags"
-flag_args=()
-for project in "${projects[@]}"; do
-  flag_args+=("projects/$project/compile_commands.json")
-done
 "$PYTHON" scripts/check_firmware_flags.py "${flag_args[@]}"
+
+for project in "${projects[@]}"; do
+  echo "== Building projects/$project"
+  "$PIO" run -d "projects/$project"
+done
 
 echo "== Editing $shared_source and rebuilding both projects"
 cp "$shared_source" "$backup"

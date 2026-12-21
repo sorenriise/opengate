@@ -31,6 +31,7 @@ def check(path):
         entries = json.load(handle)
 
     cxx_units = 0
+    wrong_standard = {}  # flags found -> example sources
     shared_units = {name: 0 for name in SHARED_LIBRARIES}
     mqtt_units = 0
     for entry in entries:
@@ -41,7 +42,7 @@ def check(path):
         arguments = shlex.split(entry["command"])
         standards = [argument for argument in arguments if argument.startswith("-std=")]
         if standards != [REQUIRED_STD]:
-            problems.append("%s: compiled with %s, expected only %s" % (source, standards or "no -std flag", REQUIRED_STD))
+            wrong_standard.setdefault(" ".join(standards) or "no -std flag", []).append(source)
 
         defines = set()
         for index, argument in enumerate(arguments):
@@ -63,6 +64,9 @@ def check(path):
             if REQUIRED_DEFINE not in defines:
                 problems.append("%s: built without -D %s" % (source, REQUIRED_DEFINE))
 
+    for flags, sources in sorted(wrong_standard.items()):
+        problems.append("%d C++ units compiled with [%s], expected only %s (for example %s)" % (
+            len(sources), flags, REQUIRED_STD, os.path.relpath(sources[0], REPO_ROOT)))
     if cxx_units == 0:
         problems.append("no C++ translation units in the compile database")
     for name, count in shared_units.items():
@@ -71,8 +75,8 @@ def check(path):
     if mqtt_units == 0:
         problems.append("espMqttClient was not compiled")
 
-    print("%s: %d C++ units with %s; shared sources: %s; espMqttClient units: %d" % (
-        path, cxx_units, REQUIRED_STD,
+    print("%s: %d C++ units, %d with only %s; shared sources: %s; espMqttClient units: %d" % (
+        path, cxx_units, cxx_units - sum(len(v) for v in wrong_standard.values()), REQUIRED_STD,
         ", ".join("%s=%d" % item for item in shared_units.items()), mqtt_units))
     return problems
 
