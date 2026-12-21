@@ -72,7 +72,7 @@ jobs:
         run: |
           for log in build.log test.log; do
             [ -f "$log" ] || continue
-            details="$(grep -E -i 'error|FAILED|\*\*\*Failed|Failure|Expected|Which is|Value of|Actual|unable|cannot' "$log" | grep -v '^\[I\]' | head -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+            details="$(grep -E -i 'error|FAILED|\*\*\*Failed|Failure|Expected|Which is|Value of|Actual|unable|cannot|test-broker' "$log" | grep -v '^\[I\]' | head -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
             last="$(grep -v '^\[I\]' "$log" | tail -n 15 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
             echo "::error title=$log (${{ matrix.os }})::${details:-no matching lines}"
             echo "::error title=$log last lines (${{ matrix.os }})::$last"

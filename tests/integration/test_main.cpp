@@ -9,6 +9,7 @@
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   std::signal(SIGPIPE, SIG_IGN);
-  opengate::testing::shared_broker();  // start it before the first test
+  // The broker starts when the first test asks for it, so listing the tests
+  // (CTest's discovery) starts nothing.
   return RUN_ALL_TESTS();
 }

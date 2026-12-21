@@ -16,6 +16,7 @@
 #   port, password       connection details (user: opengate)
 #   mosquitto.conf       the generated configuration
 #   mosquitto.log        the broker's log
+#   mosquitto.out        anything the broker printed
 #   state/               persistence (retained messages survive stop/start)
 #
 # Environment: MOSQUITTO and MOSQUITTO_PASSWD name the executables if they are
@@ -99,15 +100,17 @@ start() {
   fi
 
   : > "$dir/mosquitto.log"
-  "$mosquitto" -c "$dir/mosquitto.conf" > /dev/null 2>&1 < /dev/null &
+  # The broker's own output (for example a configuration error) is kept too.
+  "$mosquitto" -c "$dir/mosquitto.conf" > "$dir/mosquitto.out" 2>&1 < /dev/null &
   echo $! > "$dir/pid"
 
   local waited=0
   # Ready when the listener accepts a TCP connection.
   until (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; do
     if ! is_running || [ "$waited" -ge 100 ]; then
-      echo "test-broker: broker did not start; log follows" >&2
-      cat "$dir/mosquitto.log" >&2 || true
+      echo "test-broker: broker did not start ($("$mosquitto" -h 2> /dev/null | head -n 1 || true)); its output and log follow" >&2
+      sed 's/^/test-broker: output: /' "$dir/mosquitto.out" >&2 || true
+      sed 's/^/test-broker: log: /' "$dir/mosquitto.log" >&2 || true
       rm -f "$dir/pid"
       exit 1
     fi

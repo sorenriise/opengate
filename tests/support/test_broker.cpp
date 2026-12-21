@@ -61,8 +61,7 @@ void TestBroker::run_script(const char* command, bool with_port) {
   int status = 0;
   if (child < 0 || ::waitpid(child, &status, 0) != child || !WIFEXITED(status) ||
       WEXITSTATUS(status) != 0) {
-    std::cerr << "scripts/test-broker.sh " << command << " failed\n"
-              << read_text_file(broker_dir + "/mosquitto.log");
+    std::cerr << "scripts/test-broker.sh " << command << " failed (see its messages above)\n";
     std::abort();
   }
 }
