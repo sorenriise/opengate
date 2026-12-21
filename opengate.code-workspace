@@ -1,0 +1,21 @@
+{
+  "folders": [
+    { "name": "opengate (repository, native build)", "path": "." },
+    { "name": "keypad firmware (PlatformIO)", "path": "projects/keypad" },
+    { "name": "actuator firmware (PlatformIO)", "path": "projects/actuator" }
+  ],
+  "extensions": {
+    "recommendations": [
+      "platformio.platformio-ide",
+      "ms-vscode.cmake-tools",
+      "ms-vscode.cpptools"
+    ]
+  },
+  "settings": {
+    "cmake.sourceDirectory": "${workspaceFolder:opengate (repository, native build)}",
+    "cmake.buildDirectory": "${workspaceFolder:opengate (repository, native build)}/build/host",
+    "files.exclude": {
+      "**/.pio": true
+    }
+  }
+}

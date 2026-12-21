@@ -1,0 +1,89 @@
+# Runs the two M0 build gates on every pull request and on main:
+#   host      CMake/CTest on Linux x86-64, Linux arm64 (as on the Pi 5) and macOS
+#   firmware  both ESP32-C3 PlatformIO projects, C++17 flags and shared sources
+# No hardware, credentials or broker are involved; nothing is uploaded to a device.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: Host build and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Report tool versions
+        run: |
+          versions="$(uname -sm); $(cmake --version | head -n 1); $(c++ --version | head -n 1); $(python3 --version)"
+          echo "$versions"
+          echo "::notice title=Host tools (${{ matrix.os }})::$versions"
+      - name: Configure
+        run: cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DOPENGATE_WARNINGS_AS_ERRORS=ON
+      - name: Build
+        run: cmake --build build/host --parallel 2>&1 | tee build.log
+      - name: Test
+        run: ctest --test-dir build/host --output-on-failure 2>&1 | tee test.log
+      - name: Report result
+        if: always()
+        run: |
+          if [ -f test.log ]; then
+            summary="$(grep -E 'tests passed|tests failed' test.log | tail -n 1)"
+            echo "::notice title=Host tests (${{ matrix.os }})::${summary:-no test summary}"
+          fi
+      - name: Show failure details
+        if: failure()
+        run: |
+          for log in build.log test.log; do
+            [ -f "$log" ] || continue
+            details="$(grep -E -i 'error|FAILED|\*\*\*Failed' "$log" | head -n 25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+            [ -n "$details" ] && echo "::error title=$log (${{ matrix.os }})::$details"
+          done
+          exit 0
+
+  firmware:
+    name: ESP32-C3 firmware builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Cache PlatformIO packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('projects/platformio-common.ini', 'projects/boards/*.json') }}
+      - name: Install PlatformIO Core
+        run: python -m pip install platformio==6.2.0
+      - name: Build both projects and check flags and shared sources
+        run: scripts/check-firmware.sh 2>&1 | tee firmware.log
+      - name: Report resolved versions
+        if: always()
+        run: |
+          [ -f firmware.log ] || exit 0
+          packages="$(grep -E '^(PLATFORM:| - (framework|toolchain|tool)-)|^\|-- (espMqttClient|AsyncTCP) @' firmware.log | sort -u | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::notice title=Firmware packages::$(pio --version)%0A$packages"
+          result="$(grep -E '^projects/(keypad|actuator) +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::notice title=Firmware checks::${result:-no result lines}"
+      - name: Show failure details
+        if: failure()
+        run: |
+          [ -f firmware.log ] || exit 0
+          details="$(grep -v -E '^(Compiling|Archiving|Indexing|Unpacking|Downloading) ' firmware.log | grep -E -i -B2 -A6 'error|FAIL|not found|could not|unknown' | head -n 60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          tail_lines="$(grep -v -E '^(Compiling|Archiving|Indexing) ' firmware.log | tail -n 25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Firmware build (matching lines)::${details:-none}"
+          echo "::error title=Firmware build (last lines)::$tail_lines"

@@ -1,0 +1,5 @@
+# Test fixtures are exact byte sequences: never convert line endings or
+# otherwise rewrite them.
+tests/fixtures/** -text
+tests/fixtures/blocks/*.bin binary
+tests/fixtures/README.md text
