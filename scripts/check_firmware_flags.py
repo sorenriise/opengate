@@ -2,10 +2,14 @@
 """Check the compiler flags PlatformIO really used for an ESP32 firmware project.
 
 Reads a compile database written by `pio run -t compiledb` and fails unless
-every C++ translation unit was compiled with exactly -std=gnu++17, the shared
-libraries were compiled from this repository's libraries/ directory (linked,
-not copied), and espMqttClient was built with
-EMC_ALLOW_NOT_CONNECTED_PUBLISH=0 (IMPLEMENTATION-PLAN §2).
+every C++ translation unit is compiled as C++17, the shared libraries were
+compiled from this repository's libraries/ directory (linked, not copied), and
+espMqttClient was built with EMC_ALLOW_NOT_CONNECTED_PUBLISH=0
+(IMPLEMENTATION-PLAN §2).
+
+GCC obeys the last -std flag on a command line. The Arduino-ESP32 framework
+adds its own -std flags, so the rule checked here is that the last one, the
+one in effect, is -std=gnu++17 (see projects/pio_cxx17.py).
 
 Usage:
     python3 scripts/check_firmware_flags.py projects/keypad/compile_commands.json [...]
@@ -41,7 +45,7 @@ def check(path):
         cxx_units += 1
         arguments = shlex.split(entry["command"])
         standards = [argument for argument in arguments if argument.startswith("-std=")]
-        if standards != [REQUIRED_STD]:
+        if not standards or standards[-1] != REQUIRED_STD:
             wrong_standard.setdefault(" ".join(standards) or "no -std flag", []).append(source)
 
         defines = set()
@@ -65,7 +69,7 @@ def check(path):
                 problems.append("%s: built without -D %s" % (source, REQUIRED_DEFINE))
 
     for flags, sources in sorted(wrong_standard.items()):
-        problems.append("%d C++ units compiled with [%s], expected only %s (for example %s)" % (
+        problems.append("%d C++ units compiled with [%s], expected %s as the last -std flag (for example %s)" % (
             len(sources), flags, REQUIRED_STD, os.path.relpath(sources[0], REPO_ROOT)))
     if cxx_units == 0:
         problems.append("no C++ translation units in the compile database")
@@ -75,7 +79,7 @@ def check(path):
     if mqtt_units == 0:
         problems.append("espMqttClient was not compiled")
 
-    print("%s: %d C++ units, %d with only %s; shared sources: %s; espMqttClient units: %d" % (
+    print("%s: %d C++ units, %d with %s in effect; shared sources: %s; espMqttClient units: %d" % (
         path, cxx_units, cxx_units - sum(len(v) for v in wrong_standard.values()), REQUIRED_STD,
         ", ".join("%s=%d" % item for item in shared_units.items()), mqtt_units))
     return problems

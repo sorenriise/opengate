@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build both ESP32 firmware projects and verify the M0 build requirements:
 #
-#   1. every C++ file is compiled with -std=gnu++17 and the required
-#      espMqttClient setting (scripts/check_firmware_flags.py);
+#   1. every C++ file is compiled as C++17 (-std=gnu++17 in effect) and with
+#      the required espMqttClient setting (scripts/check_firmware_flags.py);
 #   2. projects/keypad and projects/actuator compile and link (no device
 #      needed, nothing is uploaded);
 #   3. both projects use the same libraries/opengate-core sources: after an
