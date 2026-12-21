@@ -42,7 +42,8 @@ TEST(FileBlockStore, CreatesTheDirectoryAndStoresBlocksIndependently) {
   ASSERT_EQ(store.open("main", "validator-main"), Open::Ok);
   struct stat info {};
   ASSERT_EQ(::stat(data.c_str(), &info), 0);
-  EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777u, 0700u) << "writable by the service account only";
+  EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 0777u, 0700u)
+      << "writable by the service account only";
 
   for (std::size_t index = 0; index < kBlockCount; ++index) {
     EXPECT_EQ(store.load(index, out), Load::NotProvisioned) << index;
