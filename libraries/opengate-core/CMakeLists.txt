@@ -1,13 +1,38 @@
 # Portable core library. The same sources are compiled by PlatformIO for the
 # ESP32 firmware (see library.json); keep both lists in step by using the
 # standard include/ and src/ layout only.
+
+# JSON library: nlohmann/json, MIT, pinned by release and archive hash. The
+# firmware pins the same release in projects/platformio-common.ini. To build
+# without network access, unpack the same release and pass
+#   -DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json
+include(FetchContent)
+set(OPENGATE_NLOHMANN_JSON_VERSION 3.12.0)
+FetchContent_Declare(nlohmann_json
+  URL https://github.com/nlohmann/json/releases/download/v${OPENGATE_NLOHMANN_JSON_VERSION}/json.tar.xz
+  URL_HASH SHA256=42f6e95cad6ec532fd372391373363b62a14af6d771056dbfc86160e6dfff7aa
+)
+set(JSON_BuildTests OFF CACHE INTERNAL "")
+set(JSON_Install OFF CACHE INTERNAL "")
+FetchContent_MakeAvailable(nlohmann_json)
+
 add_library(opengate-core STATIC
   src/base64.cpp
+  src/config.cpp
   src/crc32.cpp
+  src/diagnostic.cpp
   src/hex.cpp
+  src/json.cpp
+  src/log_record.cpp
+  src/mqtt_client.cpp
+  src/redact.cpp
   src/sha256.cpp
+  src/text.cpp
+  src/topics.cpp
 )
 add_library(opengate::core ALIAS opengate-core)
 
 target_include_directories(opengate-core PUBLIC include)
+# Third-party headers are system headers: our warning flags do not apply.
+target_include_directories(opengate-core SYSTEM PUBLIC "${nlohmann_json_SOURCE_DIR}/include")
 opengate_target_defaults(opengate-core)

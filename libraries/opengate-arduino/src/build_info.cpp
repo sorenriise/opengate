@@ -20,7 +20,7 @@ static_assert(__cplusplus == 201703L, "ESP32 firmware must be compiled with -std
 #endif
 
 // The synchronous client with its own FreeRTOS task is the class the MQTT
-// adapter will use (M1); naming it here makes the skeleton compile against it.
+// adapter uses (esp_mqtt_transport.h).
 static_assert(sizeof(espMqttClient) > 0, "espMqttClient must be available");
 
 namespace opengate::arduino {
@@ -31,7 +31,7 @@ bool core_self_check() noexcept {
 }
 
 void print_build_info(Print& out, const char* role) {
-  out.printf("OpenGate %s firmware %s (M0 build skeleton)\n", role, opengate::kVersion);
+  out.printf("OpenGate %s firmware %s\n", role, opengate::kVersion);
   out.printf("C++ standard: %ld\n", opengate::kCxxStandard);
   out.printf("Arduino-ESP32: %d.%d.%d\n", ESP_ARDUINO_VERSION_MAJOR, ESP_ARDUINO_VERSION_MINOR,
              ESP_ARDUINO_VERSION_PATCH);

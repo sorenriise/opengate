@@ -1,9 +1,11 @@
 // Keycode Validator service (docs/REQ-KEYCODE-VALIDATOR.md).
 //
-// M0 build skeleton: proves the target builds and links the shared libraries.
-// The service itself is implemented in later milestones.
+// Build skeleton: `--check-config` validates the configuration file; the
+// service itself arrives in M2.
 #include "opengate/posix/skeleton_main.h"
 
 int main(int argc, char** argv) {
-  return opengate::posix::skeleton_main("opengate-validator", "validator", argc, argv);
+  const opengate::posix::ServiceInfo info{"opengate-validator", opengate::Role::Validator,
+                                          "/etc/opengate/validator.json"};
+  return opengate::posix::skeleton_main(info, argc, argv);
 }

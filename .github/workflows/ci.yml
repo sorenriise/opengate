@@ -1,7 +1,11 @@
-# Runs the two M0 build gates on every pull request and on main:
-#   host      CMake/CTest on Linux x86-64, Linux arm64 (as on the Pi 5) and macOS
-#   firmware  both ESP32-C3 PlatformIO projects, C++17 flags and shared sources
-# No hardware, credentials or broker are involved; nothing is uploaded to a device.
+# Runs the build gates on every pull request and on main:
+#   host      CMake/CTest on Linux x86-64, Linux arm64 (as on the Pi 5) and macOS,
+#             including the integration tests against an isolated Mosquitto broker
+#             that the tests start themselves on 127.0.0.1 with a generated password
+#   firmware  the ESP32-C3 PlatformIO projects: C++17 flags, shared sources and
+#             the contents of the linked images (no AsyncTCP)
+# No hardware, site credentials or deployed broker are involved; nothing is
+# uploaded to a device.
 name: CI
 
 on:
@@ -37,6 +41,18 @@ jobs:
           versions="$(uname -sm); $(cmake --version | head -n 1); $(c++ --version | head -n 1); $(python3 --version)"
           echo "$versions"
           echo "::notice title=Host tools (${{ matrix.os }})::$versions"
+      - name: Install Mosquitto (client library and broker for the tests)
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            brew install mosquitto
+          else
+            sudo apt-get update
+            sudo apt-get install -y libmosquitto-dev mosquitto mosquitto-clients
+            # The package starts a system broker; the tests run their own.
+            sudo systemctl disable --now mosquitto || true
+          fi
+          broker="$(PATH="$PATH:/usr/sbin:/opt/homebrew/sbin:/usr/local/sbin:/opt/homebrew/opt/mosquitto/sbin" mosquitto -h | head -n 1 || true)"
+          echo "::notice title=Broker (${{ matrix.os }})::${broker:-mosquitto not found}"
       - name: Configure
         run: cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON -DOPENGATE_WARNINGS_AS_ERRORS=ON
       - name: Build
@@ -48,7 +64,8 @@ jobs:
         run: |
           if [ -f test.log ]; then
             summary="$(grep -E 'tests passed|tests failed' test.log | tail -n 1)"
-            echo "::notice title=Host tests (${{ matrix.os }})::${summary:-no test summary}"
+            skipped="$(grep -c -E 'Not Run|\*\*\*Skipped' test.log || true)"
+            echo "::notice title=Host tests (${{ matrix.os }})::${summary:-no test summary}; skipped: ${skipped}"
           fi
       - name: Show failure details
         if: failure()
@@ -75,15 +92,15 @@ jobs:
           key: platformio-${{ runner.os }}-${{ hashFiles('projects/platformio-common.ini', 'projects/boards/*.json') }}
       - name: Install PlatformIO Core
         run: python -m pip install platformio==6.2.0
-      - name: Build both projects and check flags and shared sources
+      - name: Build the projects and check flags, shared sources and linked images
         run: scripts/check-firmware.sh 2>&1 | tee firmware.log
       - name: Report resolved versions
         if: always()
         run: |
           [ -f firmware.log ] || exit 0
-          packages="$(grep -E '^(PLATFORM:| - (framework|toolchain|tool)-)|^\|-- (espMqttClient|AsyncTCP) @' firmware.log | sort -u | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          packages="$(grep -E '^(PLATFORM:| - (framework|toolchain|tool)-)|^\|-- (espMqttClient|AsyncTCP|json) @' firmware.log | sort -u | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware packages::$(pio --version)%0A$packages"
-          result="$(grep -E '^projects/(keypad|actuator) +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          result="$(grep -E '^(projects|tests/firmware)/[a-z-]+ +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|bytes of|is linked|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware checks::${result:-no result lines}"
       - name: Show failure details
         if: failure()

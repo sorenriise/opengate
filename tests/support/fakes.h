@@ -1,0 +1,152 @@
+// Test doubles for the portable interfaces.
+#ifndef OPENGATE_TESTS_FAKES_H
+#define OPENGATE_TESTS_FAKES_H
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "opengate/clock.h"
+#include "opengate/mqtt.h"
+
+namespace opengate::testing {
+
+class FakeMonotonicClock final : public MonotonicClock {
+ public:
+  std::uint64_t now_ms() override { return now; }
+  std::uint64_t now = 0;
+};
+
+class FakeWallClock final : public WallClock {
+ public:
+  std::optional<std::int64_t> now_utc_ms() override { return now; }
+  std::optional<std::int64_t> now;  // nullopt: clock not valid
+};
+
+// Records what ManagedMqttClient asks of the MQTT library and lets a test play
+// the library's events through sink().
+class FakeTransport final : public MqttTransport {
+ public:
+  struct Publication {
+    std::string topic;
+    std::string payload;
+    std::uint8_t qos;
+    bool retain;
+  };
+
+  void set_sink(MqttTransportSink* sink) override { sink_ = sink; }
+  bool begin_connect(const BrokerEndpoint& broker, std::uint32_t attempt) override {
+    connects.push_back(broker);
+    current_attempt = attempt;
+    return begin_connect_result;
+  }
+  void abandon() override {
+    ++abandons;
+    // Like the real transports: whatever was pending is gone.
+    pending_publications.clear();
+  }
+  std::uint16_t subscribe(const std::string& filter, std::uint8_t qos) override {
+    if (!subscribe_result) {
+      return 0;
+    }
+    subscriptions.push_back(MqttSubscription{filter, qos});
+    return next_packet_id++;
+  }
+  bool publish(const std::string& topic, const std::string& payload, std::uint8_t qos,
+               bool retain) override {
+    if (!publish_result) {
+      return false;
+    }
+    publications.push_back(Publication{topic, payload, qos, retain});
+    pending_publications.push_back(publications.back());
+    return true;
+  }
+  void loop() override { ++loops; }
+
+  MqttTransportSink& sink() { return *sink_; }
+  bool has_sink() const { return sink_ != nullptr; }
+
+  // Shorthand for a whole message on the current attempt.
+  void deliver(const std::string& topic, const std::string& payload, std::uint8_t qos = 1,
+               bool retain = false, bool dup = false) {
+    sink_->on_transport_message(current_attempt, topic,
+                                reinterpret_cast<const std::uint8_t*>(payload.data()),
+                                payload.size(), 0, payload.size(), qos, retain, dup);
+  }
+
+  std::vector<BrokerEndpoint> connects;
+  std::vector<MqttSubscription> subscriptions;
+  std::vector<Publication> publications;
+  std::vector<Publication> pending_publications;  // cleared by abandon()
+  // Atomic: one test reads it from a second thread.
+  std::atomic<std::uint32_t> current_attempt{0};
+  std::uint16_t next_packet_id = 1;
+  int abandons = 0;
+  int loops = 0;
+  bool begin_connect_result = true;
+  bool subscribe_result = true;
+  bool publish_result = true;
+
+ private:
+  MqttTransportSink* sink_ = nullptr;
+};
+
+// A scripted MqttClient for testing roles without a transport.
+class FakeMqttClient final : public MqttClient {
+ public:
+  void poll() override { ++polls; }
+  MqttStatus status() override { return current; }
+  bool receive(MqttMessage& out) override {
+    if (!current.connected || inbox.empty()) {
+      return false;
+    }
+    out = inbox.front();
+    inbox.pop_front();
+    return true;
+  }
+  bool is_current(const MqttMessage& message) override {
+    return current.connected && message.generation == current.generation;
+  }
+  PublishResult publish(std::string_view topic, std::string_view payload, std::uint8_t qos,
+                        bool retain) override {
+    if (!current.connected) {
+      return PublishResult::NotConnected;
+    }
+    if (publish_result == PublishResult::Accepted) {
+      published.push_back(MqttMessage{std::string(topic), std::string(payload), qos, retain,
+                                      false, current.generation});
+    }
+    return publish_result;
+  }
+  MqttCounters counters() override { return MqttCounters{}; }
+
+  void connect() {
+    current.connected = true;
+    ++current.generation;
+    current.subscriptions_settled = true;
+    current.subscriptions_active = true;
+  }
+  void disconnect() {
+    current.connected = false;
+    current.subscriptions_settled = false;
+    current.subscriptions_active = false;
+    ++current.losses;
+    inbox.clear();
+  }
+  void push(const std::string& topic, const std::string& payload, bool retain = false) {
+    inbox.push_back(MqttMessage{topic, payload, 1, retain, false, current.generation});
+  }
+
+  MqttStatus current;
+  std::deque<MqttMessage> inbox;
+  std::vector<MqttMessage> published;
+  PublishResult publish_result = PublishResult::Accepted;
+  int polls = 0;
+};
+
+}  // namespace opengate::testing
+
+#endif  // OPENGATE_TESTS_FAKES_H

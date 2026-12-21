@@ -92,3 +92,6 @@ __pycache__/
 # OS and editor noise
 .DS_Store
 *.swp
+
+# systemd drop-in directories end in .d, which the dependency-file rule above ignores
+!/config/systemd/*.d/
