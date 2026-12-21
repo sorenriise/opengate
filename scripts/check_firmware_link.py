@@ -5,7 +5,8 @@ espMqttClient's manifest pulls in AsyncTCP (LGPL-3.0) and PlatformIO compiles
 it, but OpenGate uses only the synchronous client, so none of AsyncTCP may end
 up in an image (IMPLEMENTATION-PLAN §2). This reads the map file written next
 to firmware.elf and fails if any AsyncTCP code or data, or espMqttClient's
-asynchronous client, was placed in the image.
+asynchronous client, or the unused Matter or Bluetooth libraries, was placed in
+the image.
 
 With --require-adapter it also fails unless the MQTT adapter itself is in the
 image, so the check cannot pass on an image that links no MQTT code at all.
@@ -22,7 +23,7 @@ import sys
 MAP_START = "Linker script and memory map"
 # An input section placed by the linker: [name] address size object-file.
 # Long section names put the rest on the following line.
-PLACED = re.compile(r"^\s+(?:\S+\s+)?0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S.*\.o\)?)\s*$")
+PLACED = re.compile(r"^\s+(?:\S+\s+)?0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S.*\.(?:o|obj)\)?)\s*$")
 # An output section starts in the first column: name address size, the numbers
 # on the next line after a long name.
 OUTPUT = re.compile(r"^(\S+)(?:\s+0x([0-9a-fA-F]+)\s+0x[0-9a-fA-F]+)?\s*$")
@@ -30,6 +31,11 @@ OUTPUT_ADDRESS = re.compile(r"^\s+0x([0-9a-fA-F]+)\s+0x[0-9a-fA-F]+\s*$")
 FORBIDDEN = {
     "AsyncTCP": re.compile(r"AsyncTCP"),
     "espMqttClient asynchronous client": re.compile(r"espMqttClientAsync\.cpp"),
+    # No OpenGate firmware uses Matter or Bluetooth; see
+    # projects/pio_libstdcxx_first.py for how they once got in. (The Arduino
+    # core itself keeps one small libbt function to free Bluetooth memory.)
+    "Matter (esp_matter)": re.compile(r"esp_matter\.a"),
+    "Bluetooth stack": re.compile(r"libbt\.a\(ble_|libbtdm_app\.a"),
 }
 ADAPTER = {
     "opengate-arduino esp_mqtt_transport.cpp": re.compile(r"esp_mqtt_transport\.cpp"),
