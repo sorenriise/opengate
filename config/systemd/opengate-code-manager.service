@@ -19,8 +19,8 @@ ExecStart=/usr/local/bin/opengate-code-manager --config /etc/opengate/code-manag
 Restart=always
 RestartSec=2
 # An invalid configuration (exit status 78) needs an administrator, not a restart
-# loop. Status 3: this program is still a skeleton (see README.md, "Status").
-RestartPreventExitStatus=78 3
+# loop.
+RestartPreventExitStatus=78
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict

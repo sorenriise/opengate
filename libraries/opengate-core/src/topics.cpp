@@ -71,6 +71,27 @@ std::string diagnostic_topic(std::string_view area, std::string_view node_id) {
   return join3(area_topic_root(area), "/log/", node_id);
 }
 
+std::string code_block_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/auth/codes/block");
+}
+
+std::string inventory_topic(std::string_view area, std::string_view validator_id) {
+  return join3(area_topic_root(area), "/auth/codes/inventory/", validator_id);
+}
+
+std::string inventory_filter(std::string_view area) {
+  return inventory_topic(area, "+");
+}
+
+std::string_view inventory_topic_validator_id(std::string_view area, std::string_view topic) {
+  const std::string prefix = inventory_topic(area, "");
+  if (topic.size() <= prefix.size() || topic.substr(0, prefix.size()) != prefix) {
+    return std::string_view();
+  }
+  const std::string_view id = topic.substr(prefix.size());
+  return is_valid_identifier(id) ? id : std::string_view();
+}
+
 bool is_valid_publish_topic(std::string_view topic) {
   return is_well_formed_topic_text(topic) && topic.find('+') == std::string_view::npos &&
          topic.find('#') == std::string_view::npos;

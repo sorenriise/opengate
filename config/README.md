@@ -15,9 +15,11 @@ git).
 | `systemd/opengate-*.service` | One systemd unit per Pi service |
 | `systemd/mosquitto.service.d/opengate.conf` | Broker restart drop-in, see [projects/mqtt-broker](../projects/mqtt-broker/README.md) |
 
-Status: the Logger is a working service. The Validator and Code Manager still
-validate their configuration and then exit with status 3 ("not implemented
-yet"); install their units when their milestones land.
+Status: the Logger, the Validator and the Code Manager are working services.
+The Validator so far only keeps its credential blocks provisioned; it starts
+deciding keypad entries in M3. The Code Manager is a stub that publishes the
+two synthetic test codes: a development and bench fixture, not a production
+credential source.
 
 ## Check a configuration
 
@@ -65,6 +67,34 @@ Install the broker first ([projects/mqtt-broker](../projects/mqtt-broker/README.
    sudo systemctl daemon-reload
    sudo systemctl enable --now opengate-logger
    ```
+
+## Install the Validator and the Code Manager on the Pi
+
+The same steps as for the Logger, with their own accounts, files and units:
+
+```sh
+sudo useradd --system --gid opengate --no-create-home --shell /usr/sbin/nologin opengate-validator
+sudo useradd --system --gid opengate --no-create-home --shell /usr/sbin/nologin opengate-code-manager
+sudo install -m 600 -o opengate-validator -g opengate config/examples/validator.json /etc/opengate/validator.json
+sudo install -m 600 -o opengate-code-manager -g opengate config/examples/code-manager.json /etc/opengate/code-manager.json
+sudoedit /etc/opengate/validator.json       # area, node_id, password, data_dir
+sudoedit /etc/opengate/code-manager.json    # area, password
+sudo install -m 644 config/systemd/opengate-validator.service config/systemd/opengate-code-manager.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now opengate-validator opengate-code-manager
+```
+
+The Validator stores its credential blocks in `data_dir`. Its unit lets
+systemd create `/var/lib/opengate` for the service account; the Validator
+creates the last component of `data_dir` (for example
+`/var/lib/opengate/validator-main`) itself, readable by that account only. Use
+a separate `data_dir` for every area and Validator ID: the Validator records
+the identity in the directory and refuses to start (status 78) on a directory
+that belongs to another one. It never deletes or copies stored blocks; to
+discard them, stop the service and remove the directory yourself.
+
+These steps have been run on development machines and in the tests only, not
+yet on a Raspberry Pi 5.
 
 ## Start, stop, observe
 

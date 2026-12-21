@@ -10,9 +10,9 @@ HOA gate control system
 
 ## Status
 
-Milestones **M0 (contract and build foundation)** and **M1 (local broker and
-service/configuration foundation)** of the
-[implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
+Milestones **M0 (contract and build foundation)**, **M1 (local broker and
+service/configuration foundation)** and **M2 (credential data plane on the
+Pi)** of the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
 
 * the build, the shared libraries and the shared test fixtures (M0);
 * the broker configuration with install instructions, and an isolated test
@@ -22,12 +22,18 @@ service/configuration foundation)** of the
 * the MQTT client used by every program: one portable session lifecycle over
   libmosquitto on the Pi and over espMqttClient on the ESP32;
 * the stub Logger, a working service that writes selected MQTT messages to a
-  JSON Lines file, and the shared diagnostic publisher.
+  JSON Lines file, and the shared diagnostic publisher;
+* the credential data plane (M2): the packed code entries and 200-byte blocks,
+  the block and inventory messages, the Validator's durable block table and
+  its inventory reports, and the stub Code Manager, which publishes the two
+  synthetic test codes and repairs whatever a Validator reports differently.
+  Both are working services; see [Credential data plane](#credential-data-plane).
 
-**Nothing operates a gate yet.** The Validator and Code Manager check their
-configuration and then exit with "not implemented yet". The two firmware
-skeletons only print a version banner: they join no network, configure no GPIO
-and cannot transmit.
+**Nothing operates a gate yet.** The Validator keeps its credential blocks
+provisioned, but it does not yet read keypad events or publish feedback, open
+commands or audit records (M3). The two firmware skeletons only print a version
+banner: they join no network, configure no GPIO and cannot transmit. The only
+credentials anywhere are the two published synthetic test codes.
 
 ## Repository layout
 
@@ -111,7 +117,9 @@ production configuration. The tests connect to nothing else and never to
 deployed equipment.
 
 They cover the broker settings (login, persistence, packet limit), the stub
-Logger, and the MQTT client's lifecycle through both transports: libmosquitto,
+Logger, the credential data plane with the Validator and the Code Manager (in
+the test process and as the real programs), and the MQTT client's lifecycle
+through both transports: libmosquitto,
 and on Linux also espMqttClient, the library the ESP32 firmware uses. A small
 TCP proxy in the tests cuts and stalls connections to produce the loss cases
 (disconnect before PUBACK, publish while disconnected, reconnect with new
@@ -181,6 +189,51 @@ time with:
 python3 scripts/check_fixtures.py
 ```
 
+## Credential data plane
+
+What M2 implements, and where
+([REQ-KEYCODE-VALIDATOR](docs/REQ-KEYCODE-VALIDATOR.md) §2 and §3,
+[REQ-CODE-MANAGER](docs/REQ-CODE-MANAGER.md)):
+
+| Part | Code |
+| --- | --- |
+| Packed entries, blocks, code matching | `opengate/credential.h` |
+| Block and inventory messages (parse, validate, serialize) | `opengate/credential_messages.h` |
+| The Validator's 50-block table: recovery, install, lookup | `opengate/credential_table.h` |
+| Block acceptance and the inventory schedule | `opengate/validator_credentials.h` |
+| Desired table, Block 0 push, comparison and repair | `opengate/code_manager.h` |
+| Block files on the Pi | `opengate/posix/file_block_store.h` |
+| The two services | `projects/validator`, `projects/code-manager` |
+
+All of it except the block files is portable code in `opengate-core`, so the
+future Heltec Code Manager can use the same logic.
+
+**Storage.** The Validator keeps one 208-byte file per provisioned block in its
+`data_dir`: `block-NN.bin` holds a 4-byte marker, the 200 block bytes and their
+CRC-32. A replacement is written to a temporary file, synced, renamed over the
+old file, and the directory is synced, so a power failure leaves the complete
+old block or the complete new one. On start, a missing file is an empty block;
+a file that fails its size, marker or checksum test, or holds a malformed
+entry, is treated as empty, reported in the service log and as a
+`storage_fault` diagnostic record, and never used to match a code. The file is
+left in place and overwritten when the Code Manager next sends that block.
+
+The directory also holds a `lock` file, so two processes cannot use it at once,
+and `owner.json` with the area and Validator ID it belongs to. A Validator
+configured with another identity refuses to start on that directory (exit
+status 78) and changes nothing in it, so blocks stored for one area are never
+used in another.
+
+**Reconciliation.** The Validator publishes its 50 block hashes, retained, as
+soon as it is connected and subscribed, every 30 minutes, and about one second
+after it installs a block (the requirement is within five seconds; waiting a
+moment lets a burst of repairs produce one report). The Code Manager publishes
+Block 0 once per connection and, for every inventory, one complete block for
+each index that differs, including an all-zero block for an index that should
+be empty. It keeps no record of what a Validator has; only the next inventory
+says so. Either program may start first, and blocks already stored keep
+working while the Code Manager or the broker is away.
+
 ## Versions
 
 Pinned in the repository:
@@ -240,7 +293,8 @@ and reports tool versions and results as annotations on the run.
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 140 unit tests, 33 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 5 broker, 6 Logger), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 186 of 186 pass |
+| All CTest entries: 215 unit tests, 50 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 5 broker, 6 Logger, 17 credential data plane, 4 of them with the real Validator and Code Manager programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 276 of 276 pass |
+| Credential data plane under AddressSanitizer and UndefinedBehaviorSanitizer (its unit and integration tests) | Linux x86-64: GCC 13.3.0 | Nothing reported |
 | MQTT client and Logger under ThreadSanitizer (unit and integration tests) | Linux x86-64: GCC 13.3.0 | No data race reported; the test-only probe client leaves four libmosquitto threads unjoined |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
 | All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 186 of 186 pass |

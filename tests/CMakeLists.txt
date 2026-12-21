@@ -26,9 +26,14 @@ opengate_target_defaults(opengate-test-support)
 add_executable(opengate-unit-tests
   unit/test_base64.cpp
   unit/test_build.cpp
+  unit/test_code_manager.cpp
   unit/test_config.cpp
   unit/test_crc32.cpp
+  unit/test_credential.cpp
+  unit/test_credential_messages.cpp
+  unit/test_credential_table.cpp
   unit/test_diagnostic.cpp
+  unit/test_file_block_store.cpp
   unit/test_file_io.cpp
   unit/test_fixture_blocks.cpp
   unit/test_hex.cpp
@@ -41,9 +46,11 @@ add_executable(opengate-unit-tests
   unit/test_service.cpp
   unit/test_sha256.cpp
   unit/test_text_topics.cpp
+  unit/test_validator_credentials.cpp
 )
 target_link_libraries(opengate-unit-tests PRIVATE
-  opengate::core opengate::posix opengate-logger-service opengate-test-support
+  opengate::core opengate::posix opengate-logger-service opengate-validator-service
+  opengate-code-manager-service opengate-test-support
   Threads::Threads GTest::gtest GTest::gmock GTest::gtest_main)
 target_compile_definitions(opengate-unit-tests PRIVATE
   OPENGATE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
@@ -77,26 +84,32 @@ endif()
 if(OPENGATE_MOSQUITTO_BROKER AND OPENGATE_MOSQUITTO_PASSWD)
   add_executable(opengate-integration-tests
     integration/test_broker_config.cpp
+    integration/test_credentials.cpp
     integration/test_logger.cpp
     integration/test_main.cpp
     integration/test_mqtt_adapters.cpp
     support/integration.cpp
     support/probe_client.cpp
+    support/service_program.cpp
     support/tcp_proxy.cpp
     support/test_broker.cpp
   )
   target_include_directories(opengate-integration-tests SYSTEM PRIVATE
     "${OPENGATE_MOSQUITTO_INCLUDE_DIR}")
   target_link_libraries(opengate-integration-tests PRIVATE
-    opengate::core opengate::posix opengate-logger-service opengate-test-support
+    opengate::core opengate::posix opengate-logger-service opengate-validator-service
+    opengate-code-manager-service opengate-test-support
     "${OPENGATE_MOSQUITTO_LIBRARY}" Threads::Threads GTest::gtest GTest::gmock)
   target_compile_definitions(opengate-integration-tests PRIVATE
     OPENGATE_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
     OPENGATE_CONFIG_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/config/examples"
     OPENGATE_TEST_BROKER_SCRIPT="${PROJECT_SOURCE_DIR}/scripts/test-broker.sh"
     OPENGATE_LOGGER_BINARY="$<TARGET_FILE:opengate-logger>"
+    OPENGATE_VALIDATOR_BINARY="$<TARGET_FILE:opengate-validator>"
+    OPENGATE_CODE_MANAGER_BINARY="$<TARGET_FILE:opengate-code-manager>"
     OPENGATE_HAVE_ESPMQTTCLIENT=$<BOOL:${OPENGATE_TEST_ESPMQTTCLIENT}>)
-  add_dependencies(opengate-integration-tests opengate-logger)
+  add_dependencies(opengate-integration-tests
+    opengate-logger opengate-validator opengate-code-manager)
   opengate_target_defaults(opengate-integration-tests)
 
   if(OPENGATE_TEST_ESPMQTTCLIENT)
@@ -157,15 +170,6 @@ foreach(app validator code-manager logger)
   set_tests_properties(apps.${app}.refuses_missing_config PROPERTIES
     PASS_REGULAR_EXPRESSION "invalid configuration in ")
 endforeach()
-# Still skeletons (M2/M3): with a valid configuration they refuse to look like
-# a service.
-foreach(app validator code-manager)
-  add_test(NAME apps.${app}.refuses_to_run
-    COMMAND opengate-${app} --config ${PROJECT_SOURCE_DIR}/config/examples/${app}.json)
-  set_tests_properties(apps.${app}.refuses_to_run PROPERTIES
-    PASS_REGULAR_EXPRESSION "not implemented yet")
-endforeach()
-
 # The compiler was really invoked with C++17 and without GNU extensions.
 add_test(NAME build.compile_flags
   COMMAND ${CMAKE_COMMAND}

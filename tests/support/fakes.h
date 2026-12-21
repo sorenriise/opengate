@@ -5,11 +5,14 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "opengate/clock.h"
+#include "opengate/code_manager.h"
+#include "opengate/credential_table.h"
 #include "opengate/mqtt.h"
 
 namespace opengate::testing {
@@ -145,6 +148,49 @@ class FakeMqttClient final : public MqttClient {
   std::vector<MqttMessage> published;
   PublishResult publish_result = PublishResult::Accepted;
   int polls = 0;
+};
+
+// Block storage in memory, with switches for the failures a disk can have.
+class MemoryBlockStore final : public BlockStore {
+ public:
+  LoadResult load(std::size_t index, BlockBytes& out) override {
+    ++loads;
+    const auto fault = load_faults.find(index);
+    if (fault != load_faults.end()) {
+      out.fill(0xEE);  // garbage the table must not use
+      return fault->second;
+    }
+    const auto stored = blocks.find(index);
+    if (stored == blocks.end()) {
+      return LoadResult::NotProvisioned;
+    }
+    out = stored->second;
+    return LoadResult::Loaded;
+  }
+  bool store(std::size_t index, const BlockBytes& bytes) override {
+    ++store_attempts;
+    if (fail_store) {
+      return false;
+    }
+    blocks[index] = bytes;
+    load_faults.erase(index);
+    ++stores;
+    return true;
+  }
+
+  std::map<std::size_t, BlockBytes> blocks;
+  std::map<std::size_t, LoadResult> load_faults;  // Corrupt or Unreadable
+  bool fail_store = false;
+  int loads = 0;
+  int store_attempts = 0;
+  int stores = 0;  // committed
+};
+
+// update_id values "id-1", "id-2", ...
+class SequenceIdGenerator final : public IdGenerator {
+ public:
+  std::string next_id() override { return "id-" + std::to_string(++issued); }
+  int issued = 0;
 };
 
 }  // namespace opengate::testing
