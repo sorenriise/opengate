@@ -8,9 +8,9 @@
 #include "opengate/crc32.h"
 #include "opengate/version.h"
 
-// The firmware must be built as C++17 exactly (platformio-common.ini replaces
-// the framework's default -std flag with -std=gnu++17). A different value here
-// means the flag did not take effect.
+// The firmware must be built as C++17 exactly. projects/pio_cxx17.py puts
+// -std=gnu++17 last on every C++ compile command; a different value here means
+// the framework's own -std flag is still the one in effect.
 static_assert(__cplusplus == 201703L, "ESP32 firmware must be compiled with -std=gnu++17");
 
 // IMPLEMENTATION-PLAN §2: espMqttClient must refuse to queue a publish while

@@ -98,11 +98,19 @@ In VS Code, open `projects/keypad` or `projects/actuator` as a PlatformIO
 project, or open `opengate.code-workspace` to see both next to the native
 sources.
 
-`scripts/check-firmware.sh` builds both projects and then checks what M0
-requires: every C++ file compiled with `-std=gnu++17`, espMqttClient built with
+`scripts/check-firmware.sh` builds both projects and checks what M0 requires:
+every C++ file compiled as C++17, espMqttClient built with
 `EMC_ALLOW_NOT_CONNECTED_PUBLISH=0`, the shared libraries compiled from
 `libraries/` rather than from a copy, and both projects recompiling a shared
 core source after it is edited.
+
+**C++17 on the ESP32.** The Arduino-ESP32 framework passes its own
+`-std=gnu++2b` and `-std=gnu++2a` flags, and on this platform `build_unflags`
+does not remove them, so the usual `build_flags = -std=gnu++17` leaves the
+firmware compiled as C++20. `projects/pio_cxx17.py` therefore puts
+`-std=gnu++17` last on every C++ compile command, where GCC obeys it. The
+check script reads the real compile commands to confirm it, and
+`libraries/opengate-arduino` fails to compile if `__cplusplus` is not C++17.
 
 Uploading is always a deliberate, separate step, for one explicitly chosen
 board: `pio run -d projects/keypad -t upload --upload-port <port>`, then
@@ -127,10 +135,10 @@ Pinned in the repository:
 
 | Component | Version | Pinned in | License |
 | --- | --- | --- | --- |
-| C++ standard | C++17 (`-std=c++17` native, `-std=gnu++17` firmware) | `cmake/OpengateDefaults.cmake`, `projects/platformio-common.ini` | |
+| C++ standard | C++17 (`-std=c++17` native, `-std=gnu++17` firmware) | `cmake/OpengateDefaults.cmake`, `projects/pio_cxx17.py` | |
 | GoogleTest | 1.18.0, archive SHA-256 pinned | `tests/CMakeLists.txt` | BSD-3-Clause |
 | PlatformIO Core | 6.2.0 | this README, `.github/workflows/ci.yml` | Apache-2.0 |
-| PlatformIO platform | `platformio/espressif32` 8.0.0 (Arduino-ESP32 3.3.12, ESP-IDF 5.5, RISC-V GCC 14.2.0) | `projects/platformio-common.ini` | Apache-2.0; framework LGPL-2.1 |
+| PlatformIO platform | `platformio/espressif32` 8.0.0 (Arduino-ESP32 3.3.12, RISC-V GCC 14.2.0+20260121, esptool 5.4.0) | `projects/platformio-common.ini` | Apache-2.0; framework LGPL-2.1 |
 | Board | `esp32c3_supermini`: ESP32-C3, 4 MB flash, native USB serial | `projects/boards/esp32c3_supermini.json` | |
 | espMqttClient | 1.7.3 | `projects/platformio-common.ini` | MIT |
 | AsyncTCP | 3.6.1 (required by espMqttClient's manifest; see below) | `projects/platformio-common.ini` | LGPL-3.0 |
@@ -140,24 +148,28 @@ broker configuration was checked on Mosquitto 2.0.18).
 
 **AsyncTCP.** espMqttClient always compiles its asynchronous transport, so
 PlatformIO installs and compiles AsyncTCP even though OpenGate uses only the
-synchronous client. None of AsyncTCP is linked into the M0 skeletons. Recheck
-this when the MQTT adapter is written in M1, because AsyncTCP is LGPL-3.0.
+synchronous client. The M0 skeletons do not use the MQTT client yet, and no
+AsyncTCP code was found in a linked skeleton image. Recheck this when the MQTT
+adapter is written in M1, because AsyncTCP is LGPL-3.0.
 
-**Flash budget.** The skeleton firmware already uses about 940 KB of the
-default 1,310 KB application slot (72 %); that is the Arduino-ESP32 3.3 base,
-before any OpenGate code. Wi-Fi, MQTT, the web interface and OTA arrive in M4,
-which may need a different partition table. This is tracked for M4, not solved
-here.
+**Size.** Each skeleton firmware is about 263 KB, 20 % of the default 1,310 KB
+application slot, and uses about 13 KB of RAM.
 
 ### What has been verified
 
+Results of 2026-12-21. "CI" is the GitHub Actions workflow in
+`.github/workflows/ci.yml`, which repeats these checks on every pull request.
+
 | Check | Where | Result |
 | --- | --- | --- |
-| Native build and all 44 tests, from a clean checkout | Linux x86-64 (Ubuntu 24.04), GCC 13.3.0 and Clang 18.1.3, CMake 3.28.3, Python 3.13 | Pass (2026-12-21) |
-| Native build and tests | macOS and Linux arm64 | Run by CI on every pull request (`.github/workflows/ci.yml`) |
-| Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | Pass, 296 checks |
-| Both firmware projects compile and link as C++17 from the shared sources; rebuild after a shared-source edit | Linux x86-64, PlatformIO Core 6.2.0, Arduino-ESP32 3.3.12, RISC-V GCC 14.2.0 (20260121), espMqttClient 1.7.3, AsyncTCP 3.6.1 | Pass (2026-12-21), using the pioarduino 55.03.312 build of the same framework and toolchain, because the PlatformIO registry was not reachable from the build machine |
-| Both firmware projects with the pinned `platformio/espressif32` 8.0.0 | Linux x86-64 | Run by CI on every pull request |
+| Native build and tests | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3, CMake 3.28.3 (clean checkout); CI: GCC 15.2.0, CMake 4.5.1 | 44 of 44 pass |
+| Native build and tests | macOS on Apple silicon: Apple clang 21.0.0, CMake 4.5.1 (CI) | 44 of 44 pass |
+| Native build and tests | Linux arm64, as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, CMake 3.31.6 (CI) | 44 of 44 pass |
+| Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
+| Keypad and actuator firmware: compile and link, C++17 in effect for all 62 C++ files of each, shared sources linked not copied, rebuild after a shared-source edit | Linux x86-64 (CI): PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+
+A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
+Linux machine.
 
 Not verified by this milestone: anything on real hardware (board definition,
 USB serial, flash settings, GPIO availability), and any MQTT, Wi-Fi or RF
