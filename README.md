@@ -10,12 +10,24 @@ HOA gate control system
 
 ## Status
 
-Milestone **M0 (contract and build foundation)** of the
-[implementation plan](docs/IMPLEMENTATION-PLAN.md) is in place: the build, the
-shared libraries, skeletons of all five programs and the shared test fixtures.
-**Nothing operates a gate yet.** The three Pi services exit with "not
-implemented yet", and the two firmware skeletons only print a version banner:
-they join no network, configure no GPIO and cannot transmit.
+Milestones **M0 (contract and build foundation)** and **M1 (local broker and
+service/configuration foundation)** of the
+[implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
+
+* the build, the shared libraries and the shared test fixtures (M0);
+* the broker configuration with install instructions, and an isolated test
+  broker ([projects/mqtt-broker](projects/mqtt-broker/README.md));
+* one configuration model with validation for all five programs, sample files
+  and systemd units ([config](config/README.md));
+* the MQTT client used by every program: one portable session lifecycle over
+  libmosquitto on the Pi and over espMqttClient on the ESP32;
+* the stub Logger, a working service that writes selected MQTT messages to a
+  JSON Lines file, and the shared diagnostic publisher.
+
+**Nothing operates a gate yet.** The Validator and Code Manager check their
+configuration and then exit with "not implemented yet". The two firmware
+skeletons only print a version banner: they join no network, configure no GPIO
+and cannot transmit.
 
 ## Repository layout
 
@@ -29,10 +41,17 @@ libraries/
 projects/
   validator/ code-manager/ logger/     native services (CMake)
   keypad/ actuator/                    ESP32-C3 firmware (PlatformIO)
-  platformio-common.ini                platform, board and library pins for both firmwares
+  mqtt-broker/                         Mosquitto configuration and install steps
+  platformio-common.ini                platform, board and library pins for the firmware
   boards/                              ESP32-C3 Super Mini board definition
+config/
+  examples/                  sample configuration for each program (placeholders only)
+  systemd/                   sample units for the Pi services and the broker drop-in
 tests/
   unit/                      GoogleTest unit tests
+  integration/               tests against an isolated Mosquitto broker
+  firmware/mqtt-adapter/     build-only ESP32-C3 link check of the MQTT adapter
+  support/                   test helpers (fakes, test broker, TCP proxy)
   fixtures/                  canonical blocks and MQTT messages (see its README)
 scripts/                     repeatable build and check commands
 docs/                        requirements and implementation plan
@@ -40,21 +59,26 @@ docs/                        requirements and implementation plan
 
 There is one copy of every shared source file. The firmware projects link
 `libraries/opengate-core` and `libraries/opengate-arduino` in place; nothing is
-copied into them. The later directories in the plan (`projects/mqtt-broker`,
-`config/`, `tests/integration`) arrive with M1.
+copied into them.
 
 ## Native build and tests (macOS, Linux, Raspberry Pi 5)
 
-You need a C++17 compiler (GCC or Clang), CMake 3.19 or later and network
-access on the first configure, which downloads the pinned GoogleTest release.
-Python 3.8 or later is optional: with it CTest also runs the independent
-fixture check, without it that one test is reported as skipped. No Arduino
-tools, broker or hardware are needed.
+You need a C++17 compiler (GCC or Clang), CMake 3.19 or later, the Mosquitto
+client library (libmosquitto) and network access on the first configure, which
+downloads the pinned GoogleTest, nlohmann/json and, on Linux, espMqttClient
+releases. The Mosquitto broker is needed for the integration tests only;
+without it they are reported as skipped. Python 3.8 or later is optional: with
+it CTest also runs the independent fixture check. No Arduino tools or hardware
+are needed.
 
 | System | Install |
 | --- | --- |
-| macOS | `xcode-select --install`, then `brew install cmake` |
-| Debian, Ubuntu, Raspberry Pi OS | `sudo apt install build-essential cmake python3` |
+| macOS | `xcode-select --install`, then `brew install cmake mosquitto` |
+| Debian, Ubuntu, Raspberry Pi OS | `sudo apt install build-essential cmake python3 libmosquitto-dev mosquitto mosquitto-clients` |
+
+On Debian and Ubuntu the `mosquitto` package also starts a system broker. The
+tests never use it; stop it with `sudo systemctl disable --now mosquitto` if
+you do not want it on a development machine.
 
 From the repository root:
 
@@ -67,10 +91,31 @@ ctest --test-dir build/host --output-on-failure
 `scripts/build-host.sh` runs the same three commands. To build one program,
 name its target, for example `cmake --build build/host --target opengate-validator`.
 The programs are `opengate-validator`, `opengate-code-manager` and
-`opengate-logger`; each accepts `--version` and `--help`.
+`opengate-logger`; each accepts `--config <path>`, `--check-config`,
+`--version` and `--help` (see [config/README.md](config/README.md)).
 
-To configure without network access, unpack GoogleTest 1.18.0 yourself and add
-`-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/path/to/googletest-1.18.0`.
+To configure without network access, unpack the pinned releases yourself and
+add `-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=/path/to/googletest-1.18.0`,
+`-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=/path/to/json` and
+`-DFETCHCONTENT_SOURCE_DIR_ESPMQTTCLIENT=/path/to/espMqttClient` (or
+`-DOPENGATE_TEST_ESPMQTTCLIENT=OFF`).
+
+### Integration tests and the test broker
+
+`ctest -R integration` runs the tests in `tests/integration`. They start their
+own Mosquitto broker with `scripts/test-broker.sh`: it listens on 127.0.0.1
+only, on a free port, with a password generated for the run and all files in a
+temporary directory. Its settings come from
+`projects/mqtt-broker/mosquitto.conf.example`, so the tests exercise the
+production configuration. The tests connect to nothing else and never to
+deployed equipment.
+
+They cover the broker settings (login, persistence, packet limit), the stub
+Logger, and the MQTT client's lifecycle through both transports: libmosquitto,
+and on Linux also espMqttClient, the library the ESP32 firmware uses. A small
+TCP proxy in the tests cuts and stalls connections to produce the loss cases
+(disconnect before PUBACK, publish while disconnected, reconnect with new
+subscriptions, a full queue during a connection change).
 
 All first-party native code is compiled as strict C++17 (`-std=c++17`, compiler
 extensions off). The `build.compile_flags` test reads the compile commands
@@ -98,11 +143,19 @@ In VS Code, open `projects/keypad` or `projects/actuator` as a PlatformIO
 project, or open `opengate.code-workspace` to see both next to the native
 sources.
 
-`scripts/check-firmware.sh` builds both projects and checks what M0 requires:
-every C++ file compiled as C++17, espMqttClient built with
-`EMC_ALLOW_NOT_CONNECTED_PUBLISH=0`, the shared libraries compiled from
-`libraries/` rather than from a copy, and both projects recompiling a shared
-core source after it is edited.
+`scripts/check-firmware.sh` builds both projects and
+`tests/firmware/mqtt-adapter`, and checks: every C++ file compiled as C++17,
+espMqttClient built with `EMC_ALLOW_NOT_CONNECTED_PUBLISH=0`, the shared
+libraries compiled from `libraries/` rather than from a copy, every project
+recompiling a shared core source after it is edited, and no AsyncTCP code in
+any linked image.
+
+`tests/firmware/mqtt-adapter` is a build-only project, never flashed. It links
+the configuration model, the MQTT session logic and the espMqttClient
+transport into an ESP32-C3 image the way the keypad and actuator will in
+M4/M5, so the build proves that this code compiles and links for the target
+and shows what the image contains. The adapter's behavior is tested on the
+host against a real broker.
 
 **C++17 on the ESP32.** The Arduino-ESP32 framework passes its own
 `-std=gnu++2b` and `-std=gnu++2a` flags, and on this platform `build_unflags`
@@ -115,8 +168,7 @@ check script reads the real compile commands to confirm it, and
 Uploading is always a deliberate, separate step, for one explicitly chosen
 board: `pio run -d projects/keypad -t upload --upload-port <port>`, then
 `pio device monitor -d projects/keypad` (115200 baud over the board's native
-USB). Check the board and port first. The M0 skeletons have not been run on
-hardware.
+USB). Check the board and port first. Nothing has been run on hardware yet.
 
 ## Test fixtures
 
@@ -140,37 +192,66 @@ Pinned in the repository:
 | PlatformIO Core | 6.2.0 | this README, `.github/workflows/ci.yml` | Apache-2.0 |
 | PlatformIO platform | `platformio/espressif32` 8.0.0 (Arduino-ESP32 3.3.12, RISC-V GCC 14.2.0+20260121, esptool 5.4.0) | `projects/platformio-common.ini` | Apache-2.0; framework LGPL-2.1 |
 | Board | `esp32c3_supermini`: ESP32-C3, 4 MB flash, native USB serial | `projects/boards/esp32c3_supermini.json` | |
-| espMqttClient | 1.7.3 | `projects/platformio-common.ini` | MIT |
-| AsyncTCP | 3.6.1 (required by espMqttClient's manifest; see below) | `projects/platformio-common.ini` | LGPL-3.0 |
+| nlohmann/json | 3.12.0, archive SHA-256 pinned (host); release `include.zip` (firmware) | `libraries/opengate-core/CMakeLists.txt`, `projects/platformio-common.ini` | MIT |
+| espMqttClient | 1.7.3 (firmware; host tests pin the same commit) | `projects/platformio-common.ini`, `tests/CMakeLists.txt` | MIT |
+| AsyncTCP | 3.6.1 (required by espMqttClient's manifest; not compiled, see below) | `projects/platformio-common.ini` | LGPL-3.0 |
+| Mosquitto broker and libmosquitto | system package; verified with 2.0.18 | install instructions | EPL-2.0 / EDL-1.0 |
 
-Not used yet and therefore not pinned: Mosquitto and libmosquitto (M1; the
-broker configuration was checked on Mosquitto 2.0.18).
+**JSON.** All JSON goes through `opengate/json.h`, a small wrapper around
+nlohmann/json that never throws, limits input size and nesting depth, and
+rejects a document in which an object repeats a member name. nlohmann/json on
+its own silently keeps the last duplicate; the wrapper detects duplicates in
+the parser callback. Member order is preserved, so a logged record keeps the
+order it was published in.
 
-**AsyncTCP.** espMqttClient always compiles its asynchronous transport, so
-PlatformIO installs and compiles AsyncTCP even though OpenGate uses only the
-synchronous client. The M0 skeletons do not use the MQTT client yet, and no
-AsyncTCP code was found in a linked skeleton image. Recheck this when the MQTT
-adapter is written in M1, because AsyncTCP is LGPL-3.0.
+**AsyncTCP.** espMqttClient's manifest requires AsyncTCP for its asynchronous
+client, so PlatformIO installs it, but OpenGate uses only the synchronous
+client. A linked test image showed that compiling AsyncTCP is enough to leave
+a little of it in the firmware (a static initializer and its queue, a few
+hundred bytes) even though nothing calls it. `projects/pio_no_asynctcp.py`
+therefore leaves `AsyncTCP.cpp` and `espMqttClientAsync.cpp` out of the build,
+and `scripts/check_firmware_link.py` reads each image's linker map and fails
+if any AsyncTCP code or data is in it.
 
-**Size.** Each skeleton firmware is about 263 KB, 20 % of the default 1,310 KB
-application slot, and uses about 13 KB of RAM.
+**libmosquitto.** The native transport cannot report the MQTT DUP flag of an
+incoming message, because libmosquitto does not expose it; `dup` is always
+false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
+keepalive below 5 seconds, so smaller values are raised to 5.
+
+**Size.** The keypad and actuator skeletons are about 263 KB each, 20 % of the
+default 1,310 KB application slot, with about 13 KB of RAM. The MQTT adapter
+link-check image, which adds the configuration model, JSON and the MQTT client
+with the TCP/IP stack, is about 504 KB (38 % of that slot) and 20 KB of RAM. It
+does not start Wi-Fi, so the real firmwares will be larger.
+
+**Matter and Bluetooth.** As first built, that image was 1,091 KB. Compiled as
+C++17, our code expects `std::string` functions from libstdc++, but the linker
+found copies in the SDK's precompiled Matter library first and pulled in Matter,
+Bluetooth and mDNS with them. `projects/pio_libstdcxx_first.py` links libstdc++
+ahead of the SDK libraries, and `scripts/check_firmware_link.py` fails if Matter
+or the Bluetooth stack reappear.
 
 ### What has been verified
 
 Results of 2026-12-21. "CI" is the GitHub Actions workflow in
-`.github/workflows/ci.yml`, which repeats these checks on every pull request.
+`.github/workflows/ci.yml`, which repeats these checks on every pull request
+and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
-| Native build and tests | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3, CMake 3.28.3 (clean checkout); CI: GCC 15.2.0, CMake 4.5.1 | 44 of 44 pass |
-| Native build and tests | macOS on Apple silicon: Apple clang 21.0.0, CMake 4.5.1 (CI) | 44 of 44 pass |
-| Native build and tests | Linux arm64, as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, CMake 3.31.6 (CI) | 44 of 44 pass |
+| Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
+| All CTest entries: 140 unit tests, 33 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 5 broker, 6 Logger), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 186 of 186 pass |
+| MQTT client and Logger under ThreadSanitizer (unit and integration tests) | Linux x86-64: GCC 13.3.0 | No data race reported; the test-only probe client leaves four libmosquitto threads unjoined |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
-| Keypad and actuator firmware: compile and link, C++17 in effect for all 62 C++ files of each, shared sources linked not copied, rebuild after a shared-source edit | Linux x86-64 (CI): PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 186 of 186 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 186 of 186 pass |
+| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 175 of 175 pass |
+| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 69 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
 Linux machine.
 
-Not verified by this milestone: anything on real hardware (board definition,
-USB serial, flash settings, GPIO availability), and any MQTT, Wi-Fi or RF
-behavior.
+Not verified yet: anything on real hardware (board definition, USB serial,
+flash settings, GPIO availability, the MQTT adapter's behavior on the ESP32-C3
+under Wi-Fi loss and its memory use), installation on a Raspberry Pi 5 (broker
+service, systemd units), and any Wi-Fi or RF behavior.

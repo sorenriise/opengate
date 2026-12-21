@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Build both ESP32 firmware projects and verify the M0 build requirements:
+# Build the ESP32 firmware projects and verify the build requirements:
 #
 #   1. every C++ file is compiled as C++17 (-std=gnu++17 in effect) and with
 #      the required espMqttClient setting (scripts/check_firmware_flags.py);
-#   2. projects/keypad and projects/actuator compile and link (no device
+#   2. projects/keypad, projects/actuator and the build-only MQTT adapter
+#      link check (tests/firmware/mqtt-adapter) compile and link (no device
 #      needed, nothing is uploaded);
-#   3. both projects use the same libraries/opengate-core sources: after an
-#      edit to a shared source file, each project recompiles it.
+#   3. all projects use the same libraries/opengate-core sources: after an
+#      edit to a shared source file, each project recompiles it;
+#   4. no AsyncTCP code is in any linked image, and the MQTT adapter is in
+#      the link check's image (scripts/check_firmware_link.py).
 #
 # Usage: scripts/check-firmware.sh
 # Needs PlatformIO Core (`pio`) on PATH and Python 3. Set PIO to use another
@@ -18,7 +21,8 @@ cd "$repo_root"
 
 PIO="${PIO:-pio}"
 PYTHON="${PYTHON:-python3}"
-projects=(keypad actuator)
+projects=(projects/keypad projects/actuator tests/firmware/mqtt-adapter)
+build_env="esp32c3_supermini"
 shared_source="libraries/opengate-core/src/crc32.cpp"
 log_dir="$(mktemp -d)"
 backup="$log_dir/shared-source.orig"
@@ -38,32 +42,32 @@ echo "== PlatformIO: $("$PIO" --version)"
 # a compile error.
 flag_args=()
 for project in "${projects[@]}"; do
-  echo "== Exporting compile database for projects/$project"
-  "$PIO" run -d "projects/$project" -t compiledb > "$log_dir/$project-compiledb.log" 2>&1 \
-    || { cat "$log_dir/$project-compiledb.log"; exit 1; }
-  grep -E '^(PLATFORM:|HARDWARE:| - |\|-- )' "$log_dir/$project-compiledb.log" || true
-  flag_args+=("projects/$project/compile_commands.json")
+  echo "== Exporting compile database for $project"
+  "$PIO" run -d "$project" -t compiledb > "$log_dir/${project//\//-}-compiledb.log" 2>&1 \
+    || { cat "$log_dir/${project//\//-}-compiledb.log"; exit 1; }
+  grep -E '^(PLATFORM:|HARDWARE:| - |\|-- )' "$log_dir/${project//\//-}-compiledb.log" || true
+  flag_args+=("$project/compile_commands.json")
 done
 
 echo "== Checking compiler flags"
 "$PYTHON" scripts/check_firmware_flags.py "${flag_args[@]}"
 
 for project in "${projects[@]}"; do
-  echo "== Building projects/$project"
-  "$PIO" run -d "projects/$project"
+  echo "== Building $project"
+  "$PIO" run -d "$project"
 done
 
-echo "== Editing $shared_source and rebuilding both projects"
+echo "== Editing $shared_source and rebuilding every project"
 cp "$shared_source" "$backup"
 printf '\n// check-firmware.sh: temporary edit %s\n' "$(date +%s)" >> "$shared_source"
 for project in "${projects[@]}"; do
-  log="$log_dir/$project-rebuild.log"
-  "$PIO" run -d "projects/$project" > "$log" 2>&1 || { cat "$log"; exit 1; }
+  log="$log_dir/${project//\//-}-rebuild.log"
+  "$PIO" run -d "$project" > "$log" 2>&1 || { cat "$log"; exit 1; }
   if grep -Eq 'Compiling .*opengate-core.*crc32\.cpp\.o' "$log"; then
-    echo "ok: projects/$project recompiled the edited shared source"
+    echo "ok: $project recompiled the edited shared source"
   else
     cat "$log"
-    echo "FAIL: projects/$project did not recompile $shared_source after it changed" >&2
+    echo "FAIL: $project did not recompile $shared_source after it changed" >&2
     exit 1
   fi
 done
@@ -72,9 +76,19 @@ done
 cp "$backup" "$shared_source"
 rm -f "$backup"
 for project in "${projects[@]}"; do
-  "$PIO" run -d "projects/$project" > "$log_dir/$project-final.log" 2>&1 \
-    || { cat "$log_dir/$project-final.log"; exit 1; }
-  grep -E '^(RAM|Flash):' "$log_dir/$project-final.log" | sed "s/^/projects\/$project  /" || true
+  "$PIO" run -d "$project" > "$log_dir/${project//\//-}-final.log" 2>&1 \
+    || { cat "$log_dir/${project//\//-}-final.log"; exit 1; }
+  grep -E '^(RAM|Flash):' "$log_dir/${project//\//-}-final.log" | sed "s|^|$project  |" || true
+done
+
+echo "== Checking the linked images"
+for project in "${projects[@]}"; do
+  map="$project/.pio/build/$build_env/firmware.map"
+  if [ "$project" = "tests/firmware/mqtt-adapter" ]; then
+    "$PYTHON" scripts/check_firmware_link.py --require-adapter "$map"
+  else
+    "$PYTHON" scripts/check_firmware_link.py "$map"
+  fi
 done
 
 echo "== Firmware checks passed"

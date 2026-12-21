@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "role": "logger",
+  "area": "main",
+  "node_id": "logger-main",
+  "client_id": "main-logger-main",
+  "mqtt_brokers": [{"host": "127.0.0.1", "port": 1883}],
+  "mqtt_username": "opengate",
+  "mqtt_password": "REPLACE_MQTT_PASSWORD",
+  "site": "hoa-demo",
+  "log_topics": [
+    "hoa/gate/main/audit/keycode",
+    "hoa/gate/main/actuator/cmd/open",
+    "hoa/gate/main/actuator/result",
+    "hoa/gate/main/log/+"
+  ],
+  "log_file": "/var/log/opengate/main.jsonl"
+}

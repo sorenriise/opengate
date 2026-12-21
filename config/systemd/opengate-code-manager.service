@@ -1,0 +1,31 @@
+# /etc/systemd/system/opengate-code-manager.service
+# Sample unit (docs/REQ-MQTT-BROKER.md §3, docs/REQ-NODE-CONFIGURATION.md §3).
+# Installation steps: config/README.md.
+[Unit]
+Description=OpenGate Code Manager (v1 stub)
+Documentation=https://github.com/sorenriise/opengate
+# Start after the broker, but do not depend on it: the service keeps running
+# and reconnects by itself while the broker is down (Wants, not Requires).
+After=mosquitto.service network-online.target
+Wants=mosquitto.service network-online.target
+
+[Service]
+Type=simple
+User=opengate-code-manager
+Group=opengate
+# Refuse to start on an invalid configuration, with the field names in the journal.
+ExecStartPre=/usr/local/bin/opengate-code-manager --check-config --config /etc/opengate/code-manager.json
+ExecStart=/usr/local/bin/opengate-code-manager --config /etc/opengate/code-manager.json
+Restart=always
+RestartSec=2
+# An invalid configuration (exit status 78) needs an administrator, not a restart
+# loop. Status 3: this program is still a skeleton (see README.md, "Status").
+RestartPreventExitStatus=78 3
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

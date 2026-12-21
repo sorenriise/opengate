@@ -9,6 +9,11 @@
 # PlatformIO and compile the same libraries/opengate-core sources.
 cmake_minimum_required(VERSION 3.19)
 
+# Downloaded archives get their extraction time, so a changed pin rebuilds.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+
 # The first-party version lives in the portable core's version.h.
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/libraries/opengate-core/include/opengate/version.h"
      _opengate_version_line REGEX "^#define OPENGATE_VERSION \"[0-9]+\\.[0-9]+\\.[0-9]+\"")
@@ -32,6 +37,8 @@ endif()
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(OpengateDefaults)
 include(CTest)  # defines BUILD_TESTING (default ON) and enables testing
+
+find_package(Threads REQUIRED)
 
 # Shared libraries: imported once, linked by every native target.
 add_subdirectory(libraries/opengate-core)

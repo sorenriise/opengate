@@ -1,0 +1,32 @@
+# /etc/systemd/system/opengate-logger.service
+# Sample unit (docs/REQ-MQTT-BROKER.md §3, docs/REQ-NODE-CONFIGURATION.md §3).
+# Installation steps: config/README.md.
+[Unit]
+Description=OpenGate Logger (v1 stub)
+Documentation=https://github.com/sorenriise/opengate
+# Start after the broker, but do not depend on it: the service keeps running
+# and reconnects by itself while the broker is down (Wants, not Requires).
+After=mosquitto.service network-online.target
+Wants=mosquitto.service network-online.target
+
+[Service]
+Type=simple
+User=opengate-logger
+Group=opengate
+# Refuse to start on an invalid configuration, with the field names in the journal.
+ExecStartPre=/usr/local/bin/opengate-logger --check-config --config /etc/opengate/logger.json
+ExecStart=/usr/local/bin/opengate-logger --config /etc/opengate/logger.json
+Restart=always
+RestartSec=2
+# An invalid configuration (exit status 78) needs an administrator, not a restart loop.
+RestartPreventExitStatus=78
+LogsDirectory=opengate
+LogsDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

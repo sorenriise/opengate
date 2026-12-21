@@ -1,0 +1,31 @@
+# /etc/mosquitto/mosquitto.conf — OpenGate v1 (docs/REQ-MQTT-BROKER.md §4)
+#
+# Reference file without secrets. Replace 192.168.50.10 with the Pi's private
+# LAN address. The site password is not here: it is stored hashed in
+# /etc/mosquitto/passwd, created with mosquitto_passwd.
+#
+# scripts/test-broker.sh derives the isolated test broker from this file, so
+# the tests exercise these settings.
+per_listener_settings false
+
+# Private system LAN and loopback for the Pi-local services. MQTT 3.1.1 clients.
+listener 1883 192.168.50.10
+listener 1883 127.0.0.1
+
+# One shared site login; no anonymous clients; no ACL file
+allow_anonymous false
+password_file /etc/mosquitto/passwd
+
+# Retained status/inventory/state survive broker restarts
+persistence true
+persistence_location /var/lib/mosquitto/
+autosave_interval 60
+retain_available true
+
+# Largest accepted MQTT packet in bytes
+max_packet_size 4096
+
+log_dest syslog
+log_type error
+log_type warning
+log_type notice

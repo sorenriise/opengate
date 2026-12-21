@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "role": "validator",
+  "area": "main",
+  "node_id": "validator-main",
+  "client_id": "main-validator-main",
+  "mqtt_brokers": [{"host": "127.0.0.1", "port": 1883}],
+  "mqtt_username": "opengate",
+  "mqtt_password": "REPLACE_MQTT_PASSWORD",
+  "data_dir": "/var/lib/opengate/validator-main"
+}

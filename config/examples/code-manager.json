@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "role": "code_manager",
+  "area": "main",
+  "node_id": "code-manager-main",
+  "client_id": "main-code-manager-main",
+  "mqtt_brokers": [{"host": "127.0.0.1", "port": 1883}],
+  "mqtt_username": "opengate",
+  "mqtt_password": "REPLACE_MQTT_PASSWORD"
+}
