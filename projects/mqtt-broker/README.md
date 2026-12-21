@@ -102,3 +102,11 @@ Starting again with the same directory keeps the password and the retained
 messages, which is how the restart tests work. The integration tests
 (`ctest -R integration`) start and stop their own broker this way in a
 temporary directory; they connect to 127.0.0.1 only.
+
+If the test broker stops at once with "Unable to open config file", the
+system confines `/usr/sbin/mosquitto` with AppArmor to its own paths (seen on
+a GitHub runner with a newer Ubuntu and Mosquitto 2.0.22; not on Ubuntu 24.04).
+On a development machine, unload the profile until the next reboot with
+`sudo apparmor_parser -R /etc/apparmor.d/<the mosquitto profile>`, or set
+`MOSQUITTO` to a broker executable outside the profile. Do not do this on the
+Pi that runs the site broker; tests do not belong there.

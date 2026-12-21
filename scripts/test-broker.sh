@@ -111,6 +111,12 @@ start() {
       echo "test-broker: broker did not start ($("$mosquitto" -h 2> /dev/null | head -n 1 || true)); its output and log follow" >&2
       sed 's/^/test-broker: output: /' "$dir/mosquitto.out" >&2 || true
       sed 's/^/test-broker: log: /' "$dir/mosquitto.log" >&2 || true
+      if grep -q 'Unable to open config file' "$dir/mosquitto.out" 2> /dev/null &&
+         ls /etc/apparmor.d/*mosquitto* > /dev/null 2>&1; then
+        echo "test-broker: an AppArmor profile for mosquitto is installed; it probably keeps" >&2
+        echo "test-broker: the broker from reading files outside its system paths. See" >&2
+        echo "test-broker: projects/mqtt-broker/README.md, \"Isolated test broker\"." >&2
+      fi
       rm -f "$dir/pid"
       exit 1
     fi

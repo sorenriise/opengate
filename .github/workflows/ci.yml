@@ -50,6 +50,14 @@ jobs:
             sudo apt-get install -y libmosquitto-dev mosquitto mosquitto-clients
             # The package starts a system broker; the tests run their own.
             sudo systemctl disable --now mosquitto || true
+            # Newer Ubuntu releases confine /usr/sbin/mosquitto with AppArmor to
+            # its system paths, so it cannot read a test configuration in a
+            # temporary directory. Unload that profile on this throwaway runner.
+            for profile in /etc/apparmor.d/*mosquitto*; do
+              [ -f "$profile" ] || continue
+              echo "::notice title=AppArmor (${{ matrix.os }})::unloading $profile for the test broker"
+              sudo apparmor_parser -R "$profile" || true
+            done
           fi
           broker="$(PATH="$PATH:/usr/sbin:/opt/homebrew/sbin:/usr/local/sbin:/opt/homebrew/opt/mosquitto/sbin" mosquitto -h | head -n 1 || true)"
           echo "::notice title=Broker (${{ matrix.os }})::${broker:-mosquitto not found}"
