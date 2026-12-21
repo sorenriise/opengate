@@ -1,0 +1,447 @@
+{
+  "description": "Timestamp-boundary cases taken from the requirements. All times are UTC epoch milliseconds unless named elapsed. Every message here is well-formed; only the time context varies. See tests/fixtures/README.md.",
+  "open_command": {
+    "source": "REQ-GATE-ACTUATOR.md 4.3 step 2 (checked in this order: issued_before_boot, invalid_time, expired)",
+    "cases": [
+      {
+        "name": "age-0",
+        "note": "Command is processed in the same millisecond it was issued.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016000000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "age-4999",
+        "note": "Last millisecond before expiry of a 5000 ms lifetime.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016004999,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "age-5000-now-equals-expires-at",
+        "note": "Equality at expiry is too late.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016005000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "expired"
+      },
+      {
+        "name": "age-5001",
+        "note": "Past expiry.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016005001,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "expired"
+      },
+      {
+        "name": "future-skew-1000",
+        "note": "issued_at is exactly 1000 ms ahead of the local clock; permitted.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766015999000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "future-skew-1001",
+        "note": "issued_at is 1001 ms ahead of the local clock.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766015998999,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "invalid_time"
+      },
+      {
+        "name": "boot-guard-999",
+        "note": "issued_at = boot_utc + 999, one millisecond below the guard.",
+        "boot_utc_ms": 1766015999001,
+        "now_ms": 1766016000100,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "issued_before_boot"
+      },
+      {
+        "name": "boot-guard-1000-equality",
+        "note": "issued_at = boot_utc + 1000 passes the boot guard.",
+        "boot_utc_ms": 1766015999000,
+        "now_ms": 1766016000100,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "boot-guard-1001",
+        "note": "issued_at = boot_utc + 1001.",
+        "boot_utc_ms": 1766015998999,
+        "now_ms": 1766016000100,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "lifetime-1",
+        "note": "Shortest valid lifetime, processed before it ends.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016000000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016000001,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": true
+      },
+      {
+        "name": "lifetime-1-now-equals-expires-at",
+        "note": "Shortest valid lifetime, processed at expiry.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016000001,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016000001,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "expired"
+      },
+      {
+        "name": "lifetime-5001",
+        "note": "Lifetime one millisecond above the 5000 ms maximum.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016000100,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005001,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "invalid_time"
+      },
+      {
+        "name": "lifetime-0-expires-equals-issued",
+        "note": "expires_at must be greater than issued_at.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016000000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016000000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "invalid_time"
+      },
+      {
+        "name": "expires-before-issued",
+        "note": "expires_at earlier than issued_at.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766015999990,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766015999999,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "invalid_time"
+      },
+      {
+        "name": "pre-boot-replay-still-unexpired",
+        "note": "Issued before the current boot and replayed after reset while nominally unexpired.",
+        "boot_utc_ms": 1766016001000,
+        "now_ms": 1766016002000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "issued_before_boot"
+      },
+      {
+        "name": "pre-boot-replay-after-expiry",
+        "note": "Issued before the current boot and already expired: the boot guard is checked first.",
+        "boot_utc_ms": 1766016010000,
+        "now_ms": 1766016020000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016005000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "issued_before_boot"
+      },
+      {
+        "name": "invalid-lifetime-and-expired",
+        "note": "Both the lifetime and the age are wrong: invalid_time is checked before expired.",
+        "boot_utc_ms": 1766015940000,
+        "now_ms": 1766016020000,
+        "command": {
+          "cmd_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "issued_at": 1766016000000,
+          "expires_at": 1766016006000,
+          "source_event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "validator_id": "validator-main",
+          "reason": "keycode_match"
+        },
+        "admitted": false,
+        "reason": "invalid_time"
+      }
+    ]
+  },
+  "keypad_event": {
+    "source": "REQ-KEYCODE-VALIDATOR.md 4 step 2",
+    "cases": [
+      {
+        "name": "age-0",
+        "note": "Event processed in the same millisecond.",
+        "now_ms": 1766016000000,
+        "event": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "timestamp": 1766016000000,
+          "node_id": "keypad-main",
+          "type": "keypad",
+          "code": "1882"
+        },
+        "admitted": true
+      },
+      {
+        "name": "age-4999",
+        "note": "Current time is strictly before timestamp + 5000 ms.",
+        "now_ms": 1766016004999,
+        "event": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "timestamp": 1766016000000,
+          "node_id": "keypad-main",
+          "type": "keypad",
+          "code": "1882"
+        },
+        "admitted": true
+      },
+      {
+        "name": "age-5000",
+        "note": "Current time equals timestamp + 5000 ms: stale.",
+        "now_ms": 1766016005000,
+        "event": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "timestamp": 1766016000000,
+          "node_id": "keypad-main",
+          "type": "keypad",
+          "code": "1882"
+        },
+        "admitted": false
+      },
+      {
+        "name": "future-skew-1000",
+        "note": "Timestamp exactly 1000 ms ahead of current time; permitted.",
+        "now_ms": 1766015999000,
+        "event": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "timestamp": 1766016000000,
+          "node_id": "keypad-main",
+          "type": "keypad",
+          "code": "1882"
+        },
+        "admitted": true
+      },
+      {
+        "name": "future-skew-1001",
+        "note": "Timestamp 1001 ms ahead of current time.",
+        "now_ms": 1766015998999,
+        "event": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "timestamp": 1766016000000,
+          "node_id": "keypad-main",
+          "type": "keypad",
+          "code": "1882"
+        },
+        "admitted": false
+      }
+    ]
+  },
+  "keypad_feedback": {
+    "source": "REQ-KEYPAD-ESP32.md 3.3 (the feedback is otherwise correlated with the pending submission)",
+    "cases": [
+      {
+        "name": "utc-age-0",
+        "note": "Decision timestamp equals the keypad's current time.",
+        "now_ms": 1766016000000,
+        "elapsed_since_submit_ms": 100,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": true
+      },
+      {
+        "name": "utc-age-1999",
+        "note": "Feedback age strictly below 2000 ms.",
+        "now_ms": 1766016001999,
+        "elapsed_since_submit_ms": 100,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": true
+      },
+      {
+        "name": "utc-age-2000",
+        "note": "Feedback age of 2000 ms is discarded.",
+        "now_ms": 1766016002000,
+        "elapsed_since_submit_ms": 100,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": false
+      },
+      {
+        "name": "future-skew-1000",
+        "note": "Decision timestamp exactly 1000 ms ahead; permitted.",
+        "now_ms": 1766015999000,
+        "elapsed_since_submit_ms": 100,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": true
+      },
+      {
+        "name": "future-skew-1001",
+        "note": "Decision timestamp 1001 ms ahead.",
+        "now_ms": 1766015998999,
+        "elapsed_since_submit_ms": 100,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": false
+      },
+      {
+        "name": "elapsed-1999",
+        "note": "Arrives 1999 ms (monotonic) after submission.",
+        "now_ms": 1766016000100,
+        "elapsed_since_submit_ms": 1999,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": true
+      },
+      {
+        "name": "elapsed-2000",
+        "note": "Arrives at the 2000 ms deadline: too late.",
+        "now_ms": 1766016000100,
+        "elapsed_since_submit_ms": 2000,
+        "feedback": {
+          "event_id": "3f2c9a1e-5b7d-4e8a-9c1f-0a2b4c6d8e01",
+          "node_id": "keypad-main",
+          "status": "accepted",
+          "reason": "keycode_match",
+          "timestamp": 1766016000000
+        },
+        "admitted": false
+      }
+    ]
+  }
+}

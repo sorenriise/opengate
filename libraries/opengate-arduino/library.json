@@ -1,0 +1,16 @@
+{
+  "name": "opengate-arduino",
+  "version": "0.1.0",
+  "description": "OpenGate shared ESP32 Arduino platform services (Wi-Fi, MQTT, time, configuration, OTA). Depends on opengate-core.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sorenriise/opengate.git"
+  },
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src"
+  }
+}

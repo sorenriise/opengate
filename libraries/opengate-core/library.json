@@ -1,0 +1,16 @@
+{
+  "name": "opengate-core",
+  "version": "0.1.0",
+  "description": "OpenGate portable protocol and role logic, shared by the native services and the ESP32 firmware.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sorenriise/opengate.git"
+  },
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "includeDir": "include",
+    "srcDir": "src"
+  }
+}

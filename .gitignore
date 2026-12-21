@@ -66,3 +66,29 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# --- OpenGate ---
+
+# Native build trees
+/build/
+/cmake-build-*/
+compile_commands.json
+
+# PlatformIO build output and generated editor files (contain local paths)
+.pio/
+.vscode/
+
+# Local configuration and secrets: never commit real site values
+*.local
+*.local.json
+/config/local/
+platformio_override.ini
+
+# Python tooling caches
+__pycache__/
+*.pyc
+.venv/
+
+# OS and editor noise
+.DS_Store
+*.swp
