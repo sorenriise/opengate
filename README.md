@@ -293,13 +293,13 @@ and reports tool versions and results as annotations on the run.
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 215 unit tests, 50 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 5 broker, 6 Logger, 17 credential data plane, 4 of them with the real Validator and Code Manager programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 276 of 276 pass |
+| All CTest entries: 215 unit tests, 51 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 4 of them with the real Validator and Code Manager programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 277 of 277 pass |
 | Credential data plane under AddressSanitizer and UndefinedBehaviorSanitizer (its unit and integration tests) | Linux x86-64: GCC 13.3.0 | Nothing reported |
 | MQTT client and Logger under ThreadSanitizer (unit and integration tests) | Linux x86-64: GCC 13.3.0 | No data race reported; the test-only probe client leaves four libmosquitto threads unjoined |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
-| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 276 of 276 pass |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 276 of 276 pass |
-| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 265 of 265 pass |
+| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 277 of 277 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 277 of 277 pass |
+| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 266 of 266 pass (1 of them skips itself) |
 | Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 74 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted

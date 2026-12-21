@@ -90,36 +90,6 @@ jobs:
           [ -z "$services" ] || echo "::error title=Service logs (${{ matrix.os }})::$services"
           exit 0
 
-  # TEMPORARY, to be removed before this is merged: more fresh macOS runs of the
-  # suite with the transport fix, and the new handshake test without it (it
-  # must fail there, which the job reports as its result).
-  macos-cold:
-    name: Cold macOS run ${{ matrix.n }}
-    runs-on: macos-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, without-fix]
-    steps:
-      - uses: actions/checkout@v7
-      - if: matrix.n == 'without-fix'
-        run: |
-          git fetch --depth=1 origin a98e8b9de24f793ff4db8da9650a7576780ea90b
-          git checkout FETCH_HEAD -- libraries/opengate-posix/src/mosquitto_transport.cpp
-      - run: brew install mosquitto
-      - run: cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-      - run: cmake --build build/host --parallel
-      - if: matrix.n == 'without-fix'
-        run: |
-          for i in 1 2 3; do ./build/host/tests/opengate-integration-tests --gtest_filter='MosquittoTransport.*' || true; done 2>&1 | tee test.log
-          echo "::notice title=Without the fix::$(grep -E 'ms\)$|Which is|Failure' test.log | awk '{printf "%s%%0A", $0}')"
-      - if: matrix.n != 'without-fix'
-        run: ctest --test-dir build/host --output-on-failure 2>&1 | tee test.log
-      - if: failure()
-        run: |
-          text="$(grep -E 'service-log|Failure|FAILED|Failed' test.log | cut -c1-260 | tail -n 190 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-          echo "::error title=Cold run ${{ matrix.n }}::$text"
-
   firmware:
     name: ESP32-C3 firmware builds
     runs-on: ubuntu-latest
