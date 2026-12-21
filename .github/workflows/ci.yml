@@ -63,7 +63,7 @@ jobs:
         if: always()
         run: |
           if [ -f test.log ]; then
-            summary="$(grep -E 'tests passed|tests failed' test.log | tail -n 1)"
+            summary="$(grep -E 'tests passed|tests failed' test.log | tail -n 1 || true)"
             skipped="$(grep -c -E 'Not Run|\*\*\*Skipped' test.log || true)"
             echo "::notice title=Host tests (${{ matrix.os }})::${summary:-no test summary}; skipped: ${skipped}"
           fi
@@ -72,8 +72,10 @@ jobs:
         run: |
           for log in build.log test.log; do
             [ -f "$log" ] || continue
-            details="$(grep -E -i 'error|FAILED|\*\*\*Failed' "$log" | head -n 25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-            [ -n "$details" ] && echo "::error title=$log (${{ matrix.os }})::$details"
+            details="$(grep -E -i 'error|FAILED|\*\*\*Failed|Failure|Expected|Which is|Value of|Actual|unable|cannot' "$log" | grep -v '^\[I\]' | head -n 40 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+            last="$(grep -v '^\[I\]' "$log" | tail -n 15 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+            echo "::error title=$log (${{ matrix.os }})::${details:-no matching lines}"
+            echo "::error title=$log last lines (${{ matrix.os }})::$last"
           done
           exit 0
 
