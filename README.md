@@ -218,9 +218,12 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** Each M0 skeleton firmware was about 263 KB, 20 % of the default
-1,310 KB application slot, with about 13 KB of RAM. CI reports the current
-sizes of all three firmware builds on every run ("Firmware checks").
+**Size.** The keypad and actuator skeletons are about 263 KB each, 20 % of the
+default 1,310 KB application slot, with about 13 KB of RAM. The MQTT adapter
+link-check image, which adds the configuration model, JSON, the MQTT client
+and with it the network stack, is 1,091 KB (83 % of that slot) and 50 KB of
+RAM. The real firmwares still have to add Wi-Fi setup, the web page and OTA,
+so the default partition layout will need a decision in M4/M5.
 
 ### What has been verified
 
@@ -234,8 +237,10 @@ and reports tool versions and results as annotations on the run.
 | All CTest entries: 140 unit tests, 33 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 5 broker, 6 Logger), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 186 of 186 pass |
 | MQTT client and Logger under ThreadSanitizer (unit and integration tests) | Linux x86-64: GCC 13.3.0 | No data race reported; the test-only probe client leaves four libmosquitto threads unjoined |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
-| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3 as C++17; no AsyncTCP in any image; adapter present in the link-check image | CI (pinned platform). Also built locally with a substitute platform package of the same Arduino-ESP32 3.3.12 and GCC 14.2.0 | See the CI run |
-| macOS and Linux arm64 native builds and tests | CI | See the CI run |
+| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 186 of 186 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 186 of 186 pass |
+| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 175 of 175 pass |
+| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 69 C++ files of each; no AsyncTCP in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
 Linux machine.
