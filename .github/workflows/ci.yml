@@ -67,6 +67,26 @@ jobs:
         run: cmake --build build/host --parallel 2>&1 | tee build.log
       - name: Test
         run: ctest --test-dir build/host --output-on-failure 2>&1 | tee test.log
+      # TEMPORARY, to be removed before this is merged: repeat the two end-to-end
+      # tests that fail now and then on macOS, with every broker message logged.
+      - name: Repeat the intermittent tests (macOS)
+        if: always() && runner.os == 'macOS'
+        run: |
+          printf '\nlog_type all\nlog_timestamp_format %%s\n' >> projects/mqtt-broker/mosquitto.conf.example
+          failures=0
+          for i in $(seq 1 40); do
+            for t in BothStartBeforeTheBrokerAndReconcileOnceItIsThere ValidatorThenManagerReconcileAndStopCleanly; do
+              if ! ./build/host/tests/opengate-integration-tests --gtest_filter="CredentialPrograms.$t" > repeat.log 2>&1; then
+                failures=$((failures + 1))
+                if [ "$failures" -le 5 ]; then
+                  text="$(grep -E 'service-log|Failure|ms\)' repeat.log | cut -c1-260 | tail -n 170 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+                  echo "::warning title=Repeat $i $t::$text"
+                fi
+              fi
+            done
+            [ "$failures" -ge 4 ] && break
+          done
+          echo "::notice title=Repeat result::$failures failures in $i rounds"
       - name: Report result
         if: always()
         run: |

@@ -6,7 +6,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -744,6 +746,24 @@ TEST_F(CredentialIntegration, MaximumSizeInventoryPassesTheBrokerPacketLimit) {
 
 class CredentialPrograms : public CredentialIntegration {
  protected:
+  // The programs run on their own, so a failure is only explained by what they
+  // and the broker logged.
+  void TearDown() override {
+    if (HasFailure()) {
+      for (const char* name : {"validator.txt", "validator-2.txt", "manager.txt"}) {
+        print_log(name, dir_.file(name));
+      }
+      print_log("broker", shared_broker().directory() + "/broker/mosquitto.log");
+    }
+    CredentialIntegration::TearDown();
+  }
+  static void print_log(const std::string& name, const std::string& path) {
+    std::istringstream lines(read_text_file(path));
+    for (std::string line; std::getline(lines, line);) {
+      std::cout << "service-log " << name << ": " << line << '\n';
+    }
+  }
+
   void write_configs() {
     const std::uint16_t port = shared_broker().port();
     write_text_file(dir_.file("validator.json"),
