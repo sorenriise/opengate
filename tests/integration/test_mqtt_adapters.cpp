@@ -103,11 +103,17 @@ TEST_P(MqttAdapter, WrongPasswordAndAnonymousLoginAreRefused) {
     }
     MqttNode n(GetParam().factory, options,
                test_config(area_, "x", shared_broker().port(), {}));
-    ASSERT_TRUE(pump_until(*n.client, [&] { return n.client->counters().failed_attempts >= 2; }));
+    // The refusal must be reported as such. The broker closes the socket right
+    // after its CONNACK, and a single attempt can end as a plain network
+    // failure if the client sees the closure first (seen once on macOS with
+    // Mosquitto 2.1.4), so wait for an attempt that reports the reason.
+    ASSERT_TRUE(pump_until(*n.client, [&] {
+      return n.client->counters().failed_attempts >= 2 &&
+             n.client->status().last_failure == MqttFailure::NotAuthorized;
+    })) << "the login refusal was never reported";
     const MqttStatus status = n.client->status();
     EXPECT_FALSE(status.connected);
     EXPECT_EQ(status.generation, 0u) << "never connected";
-    EXPECT_EQ(status.last_failure, MqttFailure::NotAuthorized);
     EXPECT_EQ(n.client->publish(root_ + "/x", "{}", 1, false), PublishResult::NotConnected);
   }
 }
