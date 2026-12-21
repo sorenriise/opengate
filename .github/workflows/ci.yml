@@ -67,25 +67,6 @@ jobs:
         run: cmake --build build/host --parallel 2>&1 | tee build.log
       - name: Test
         run: ctest --test-dir build/host --output-on-failure 2>&1 | tee test.log
-      # TEMPORARY, to be removed before this is merged: repeat the end-to-end
-      # tests that fail now and then on macOS, first exactly as the suite runs
-      # them, then with every broker message logged.
-      - name: Repeat the intermittent tests (macOS)
-        if: always() && runner.os == 'macOS'
-        run: |
-          failures=0
-          for i in $(seq 1 50); do
-            if [ "$i" = 36 ]; then
-              printf '\nlog_type all\n' >> projects/mqtt-broker/mosquitto.conf.example
-            fi
-            if ! ctest --test-dir build/host -V -R 'CredentialPrograms.(BothStart|ValidatorThen)' > repeat.log 2>&1; then
-              failures=$((failures + 1))
-              text="$(grep -E 'service-log|Failure|ms\)' repeat.log | cut -c1-260 | tail -n 170 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
-              echo "::warning title=Repeat $i::$text"
-              [ "$failures" -ge 4 ] && break
-            fi
-          done
-          echo "::notice title=Repeat result::$failures failures in $i rounds"
       - name: Report result
         if: always()
         run: |
@@ -108,6 +89,27 @@ jobs:
           services="$(grep 'service-log' test.log | cut -c1-260 | tail -n 150 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
           [ -z "$services" ] || echo "::error title=Service logs (${{ matrix.os }})::$services"
           exit 0
+
+  # TEMPORARY, to be removed before this is merged: an end-to-end test stalls
+  # now and then in the first suite run on a fresh macOS machine, never in later
+  # runs there. Run the suite on several fresh machines and keep the logs.
+  macos-cold:
+    name: Cold macOS run ${{ matrix.n }}
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install mosquitto
+      - run: cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+      - run: cmake --build build/host --parallel
+      - run: ctest --test-dir build/host --output-on-failure 2>&1 | tee test.log
+      - if: failure()
+        run: |
+          text="$(grep -E 'service-log|Failure|FAILED|Failed' test.log | cut -c1-260 | tail -n 190 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Cold run ${{ matrix.n }}::$text"
 
   firmware:
     name: ESP32-C3 firmware builds
