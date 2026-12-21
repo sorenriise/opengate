@@ -9,6 +9,7 @@
 #include <utility>
 
 #include <mosquitto.h>
+#include <poll.h>
 
 namespace opengate::posix {
 namespace {
@@ -62,7 +63,18 @@ struct MosquittoTransport::Session {
     }
   }
 
+  // Waits until the TCP handshake has succeeded or failed. CONNECT is already
+  // queued, and its wake-up makes mosquitto_loop() send at once, ready or not.
+  // On a socket that is still connecting Linux answers EAGAIN, but macOS
+  // answers ENOTCONN, which libmosquitto takes for the end of the connection.
+  void wait_for_handshake() {
+    pollfd socket{mosquitto_socket(client), POLLOUT, 0};
+    while (!stop.load() && socket.fd >= 0 && ::poll(&socket, 1, kLoopTimeoutMs) <= 0) {
+    }
+  }
+
   void run() {
+    wait_for_handshake();
     // Returns an error when the connection attempt fails or the connection
     // ends; this client is then finished.
     while (!stop.load() && mosquitto_loop(client, kLoopTimeoutMs, 1) == MOSQ_ERR_SUCCESS) {
