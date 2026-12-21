@@ -808,6 +808,12 @@ TEST_F(CredentialPrograms, ValidatorThenManagerReconcileAndStopCleanly) {
   ASSERT_TRUE(retained.has_value());
   EXPECT_TRUE(retained->retain);
   ASSERT_TRUE(statuses->wait_for_messages(2));
+  // The watcher can see the matching report before the manager has handled
+  // it; let the manager compare it before it is told to stop.
+  ASSERT_TRUE(wait_until([&] {
+    return read_text_file(dir_.file("manager.txt")).find("matches the desired table") !=
+           std::string::npos;
+  }));
 
   EXPECT_EQ(validator->terminate(), 0);
   EXPECT_EQ(manager->terminate(), 0);
