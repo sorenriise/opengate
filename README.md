@@ -220,10 +220,16 @@ keepalive below 5 seconds, so smaller values are raised to 5.
 
 **Size.** The keypad and actuator skeletons are about 263 KB each, 20 % of the
 default 1,310 KB application slot, with about 13 KB of RAM. The MQTT adapter
-link-check image, which adds the configuration model, JSON, the MQTT client
-and with it the network stack, is 1,091 KB (83 % of that slot) and 50 KB of
-RAM. The real firmwares still have to add Wi-Fi setup, the web page and OTA,
-so the default partition layout will need a decision in M4/M5.
+link-check image, which adds the configuration model, JSON and the MQTT client
+with the TCP/IP stack, is about 504 KB (38 % of that slot) and 20 KB of RAM. It
+does not start Wi-Fi, so the real firmwares will be larger.
+
+**Matter and Bluetooth.** As first built, that image was 1,091 KB. Compiled as
+C++17, our code expects `std::string` functions from libstdc++, but the linker
+found copies in the SDK's precompiled Matter library first and pulled in Matter,
+Bluetooth and mDNS with them. `projects/pio_libstdcxx_first.py` links libstdc++
+ahead of the SDK libraries, and `scripts/check_firmware_link.py` fails if Matter
+or the Bluetooth stack reappear.
 
 ### What has been verified
 
@@ -240,7 +246,7 @@ and reports tool versions and results as annotations on the run.
 | All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 186 of 186 pass |
 | All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 186 of 186 pass |
 | All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 175 of 175 pass |
-| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 69 C++ files of each; no AsyncTCP in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 69 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
 Linux machine.
