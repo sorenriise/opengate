@@ -25,6 +25,18 @@ std::string status_topic(std::string_view area, std::string_view node_id);
 // "hoa/gate/<area>/log/<node_id>": the node's own diagnostic topic.
 std::string diagnostic_topic(std::string_view area, std::string_view node_id);
 
+// "hoa/gate/<area>/auth/codes/block": full credential blocks from the Code
+// Manager (REQ-KEYCODE-VALIDATOR §3.1).
+std::string code_block_topic(std::string_view area);
+// "hoa/gate/<area>/auth/codes/inventory/<validator_id>": a Validator's
+// retained block hashes (REQ-KEYCODE-VALIDATOR §3.3).
+std::string inventory_topic(std::string_view area, std::string_view validator_id);
+// "hoa/gate/<area>/auth/codes/inventory/+": every Validator of the area.
+std::string inventory_filter(std::string_view area);
+// The <validator_id> level of an inventory topic of `area`; empty when
+// `topic` is not such a topic or the level is not a valid identifier.
+std::string_view inventory_topic_validator_id(std::string_view area, std::string_view topic);
+
 // A topic a message can be published to: non-empty valid UTF-8 of at most
 // 65535 bytes without NUL or the wildcard characters `+` and `#`.
 bool is_valid_publish_topic(std::string_view topic);

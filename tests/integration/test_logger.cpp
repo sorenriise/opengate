@@ -7,7 +7,6 @@
 
 #include <gtest/gtest.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include "fakes.h"
@@ -18,6 +17,7 @@
 #include "opengate/posix/mosquitto_transport.h"
 #include "opengate/topics.h"
 #include "probe_client.h"
+#include "service_program.h"
 #include "tcp_proxy.h"
 #include "temp_dir.h"
 
@@ -330,39 +330,10 @@ TEST_F(LoggerIntegration, OtherTrafficIsUnaffectedWhileTheLogCannotBeWritten) {
 
 // --- the real program ---------------------------------------------------------
 
-class LoggerProgram {
+class LoggerProgram : public ServiceProgram {
  public:
-  LoggerProgram(const std::string& config_path, const std::string& stderr_path) {
-    pid_ = ::fork();
-    if (pid_ == 0) {
-      if (std::freopen(stderr_path.c_str(), "w", stderr) == nullptr) {
-        ::_exit(126);
-      }
-      ::execl(OPENGATE_LOGGER_BINARY, OPENGATE_LOGGER_BINARY, "--config", config_path.c_str(),
-              static_cast<char*>(nullptr));
-      ::_exit(127);
-    }
-  }
-  ~LoggerProgram() {
-    if (pid_ > 0) {
-      ::kill(pid_, SIGKILL);
-      ::waitpid(pid_, nullptr, 0);
-    }
-  }
-  // Sends SIGTERM and returns the exit status, or -1.
-  int terminate() {
-    ::kill(pid_, SIGTERM);
-    return wait();
-  }
-  int wait() {
-    int status = 0;
-    const pid_t done = ::waitpid(pid_, &status, 0);
-    pid_ = -1;
-    return done > 0 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-  }
-
- private:
-  pid_t pid_ = -1;
+  LoggerProgram(const std::string& config_path, const std::string& stderr_path)
+      : ServiceProgram(OPENGATE_LOGGER_BINARY, config_path, stderr_path) {}
 };
 
 TEST_F(LoggerIntegration, ProgramStartsBeforeTheBrokerLogsAndStopsCleanly) {

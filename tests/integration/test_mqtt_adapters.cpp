@@ -4,11 +4,19 @@
 //   Native   libmosquitto        (opengate-posix,   MosquittoTransport)
 //   Arduino  espMqttClient 1.7.3 (opengate-arduino, EspMqttTransport), built
 //            for Linux with a thread in place of the library's FreeRTOS task
+#include <cerrno>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
+#include <arpa/inet.h>
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "integration.h"
 #include "opengate/topics.h"
@@ -358,6 +366,89 @@ TEST_P(MqttAdapter, RejectsIncomingPayloadsOverItsLimit) {
 
 std::string adapter_name(const ::testing::TestParamInfo<Adapter>& info) {
   return info.param.name;
+}
+
+// A loopback listener whose accept queue is full: the kernel leaves the TCP
+// handshake of the next client pending until accept_connect_packet() makes
+// room, as over a slow network.
+class StalledListener {
+ public:
+  StalledListener() {
+    listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    address_.sin_family = AF_INET;
+    address_.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t length = sizeof address_;
+    if (::bind(listener_, reinterpret_cast<sockaddr*>(&address_), sizeof address_) != 0 ||
+        ::getsockname(listener_, reinterpret_cast<sockaddr*>(&address_), &length) != 0 ||
+        ::listen(listener_, 1) != 0) {
+      return;
+    }
+    ::fcntl(listener_, F_SETFL, O_NONBLOCK);
+    for (int i = 0; i < 64 && !stalled_; ++i) {
+      const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+      fillers_.push_back(fd);
+      ::fcntl(fd, F_SETFL, O_NONBLOCK);
+      if (::connect(fd, reinterpret_cast<sockaddr*>(&address_), sizeof address_) != 0) {
+        pollfd ready{fd, POLLOUT, 0};
+        stalled_ = errno == EINPROGRESS && ::poll(&ready, 1, 200) == 0;
+      }
+    }
+  }
+  ~StalledListener() {
+    for (const int fd : fillers_) {
+      ::close(fd);
+    }
+    for (const int fd : accepted_) {
+      ::close(fd);
+    }
+    ::close(listener_);
+  }
+  StalledListener(const StalledListener&) = delete;
+  StalledListener& operator=(const StalledListener&) = delete;
+
+  bool stalled() const { return stalled_; }
+  std::uint16_t port() const { return ntohs(address_.sin_port); }
+
+  // Accepts whatever is waiting. True once a client has sent an MQTT CONNECT.
+  bool accept_connect_packet() {
+    for (int fd = ::accept(listener_, nullptr, nullptr); fd >= 0;
+         fd = ::accept(listener_, nullptr, nullptr)) {
+      ::fcntl(fd, F_SETFL, O_NONBLOCK);
+      accepted_.push_back(fd);
+    }
+    for (const int fd : accepted_) {
+      unsigned char first = 0;
+      if (::recv(fd, &first, 1, 0) == 1 && first == 0x10) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+ private:
+  int listener_ = -1;
+  sockaddr_in address_{};
+  bool stalled_ = false;
+  std::vector<int> fillers_;
+  std::vector<int> accepted_;
+};
+
+// libmosquitto must not touch the socket before the TCP handshake is done:
+// macOS answers a send on a connecting socket with ENOTCONN, which it takes
+// for the end of the connection (Linux answers EAGAIN).
+TEST(MosquittoTransport, WaitsForASlowTcpHandshake) {
+  StalledListener listener;
+  ASSERT_TRUE(listener.stalled());
+  ManagedMqttConfig config = test_config("slow", "node-1", listener.port(), {});
+  config.connect_timeout_ms = 10000;
+  MqttConnectOptions options;
+  options.client_id = "slow-node-1";
+  MqttNode node(make_mosquitto_harness, options, std::move(config));
+
+  pump_for(*node.client, 500);
+  EXPECT_EQ(node.client->counters().failed_attempts, 0u) << "the attempt is still in progress";
+  EXPECT_TRUE(pump_until(*node.client, [&] { return listener.accept_connect_packet(); }));
+  EXPECT_EQ(node.client->counters().failed_attempts, 0u) << "the first attempt got through";
 }
 
 INSTANTIATE_TEST_SUITE_P(Native, MqttAdapter,

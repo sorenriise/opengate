@@ -13,7 +13,6 @@ namespace opengate::posix {
 inline constexpr int kExitOk = 0;
 inline constexpr int kExitFailure = 1;          // runtime failure
 inline constexpr int kExitUsage = 2;            // bad command line
-inline constexpr int kExitNotImplemented = 3;   // service body arrives in a later milestone
 inline constexpr int kExitConfig = 78;          // invalid or unreadable configuration (EX_CONFIG)
 
 struct ServiceInfo {

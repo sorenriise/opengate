@@ -19,8 +19,9 @@ ExecStart=/usr/local/bin/opengate-validator --config /etc/opengate/validator.jso
 Restart=always
 RestartSec=2
 # An invalid configuration (exit status 78) needs an administrator, not a restart
-# loop. Status 3: this program is still a skeleton (see README.md, "Status").
-RestartPreventExitStatus=78 3
+# loop. The Validator also exits with 78 when its data_dir holds the blocks
+# of another area or Validator ID.
+RestartPreventExitStatus=78
 StateDirectory=opengate
 StateDirectoryMode=0750
 UMask=0077

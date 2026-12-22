@@ -6,7 +6,9 @@ it, but OpenGate uses only the synchronous client, so none of AsyncTCP may end
 up in an image (IMPLEMENTATION-PLAN §2). This reads the map file written next
 to firmware.elf and fails if any AsyncTCP code or data, or espMqttClient's
 asynchronous client, or the unused Matter or Bluetooth libraries, was placed in
-the image.
+the image. V1 also uses no TLS, so it fails if a TLS socket, TLS session code,
+X.509 certificate processing, an HTTP(S) client or a secure MQTT transport is
+in the image.
 
 With --require-adapter it also fails unless the MQTT adapter itself is in the
 image, so the check cannot pass on an image that links no MQTT code at all.
@@ -36,6 +38,20 @@ FORBIDDEN = {
     # core itself keeps one small libbt function to free Bluetooth memory.)
     "Matter (esp_matter)": re.compile(r"esp_matter\.a"),
     "Bluetooth stack": re.compile(r"libbt\.a\(ble_|libbtdm_app\.a"),
+    # V1 uses no TLS (REQ-MQTT-BROKER §6): plain MQTT on a trusted network and
+    # no HTTPS. espMqttClient always compiles its TLS client class, so compiled
+    # is not the question; none of the following may be placed in an image.
+    "NetworkClientSecure (Arduino TLS socket)": re.compile(
+        r"NetworkClientSecure|WiFiClientSecure|ssl_client\.c(?:pp)?\.o|ClientSecureSync\.cpp"),
+    "TLS session handling (mbedTLS SSL, esp-tls)": re.compile(
+        r"libmbedtls\.a\(|libesp-tls\.a\(|libesp_tls\.a\("),
+    "X.509 certificate processing": re.compile(
+        r"libmbedx509\.a\(|x509[^/]*\.o|esp_crt_bundle|pkcs7"),
+    "HTTPS and HTTP client support": re.compile(
+        r"HTTPClient|libesp_http_client\.a\(|libesp_https_ota\.a\(|libesp_https_server\.a\("
+        r"|HTTPUpdate|NetworkClientSecure"),
+    "Secure MQTT transport (ESP-IDF mqtt, TLS transport)": re.compile(
+        r"libmqtt\.a\(|transport_ssl|transport_ws|espMqttClientSecure"),
 }
 ADAPTER = {
     "opengate-arduino esp_mqtt_transport.cpp": re.compile(r"esp_mqtt_transport\.cpp"),

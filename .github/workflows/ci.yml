@@ -85,6 +85,9 @@ jobs:
             echo "::error title=$log (${{ matrix.os }})::${details:-no matching lines}"
             echo "::error title=$log last lines (${{ matrix.os }})::$last"
           done
+          # What the services and the broker logged in a failed end-to-end test.
+          services="$(grep 'service-log' test.log | cut -c1-260 | tail -n 150 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          [ -z "$services" ] || echo "::error title=Service logs (${{ matrix.os }})::$services"
           exit 0
 
   firmware:

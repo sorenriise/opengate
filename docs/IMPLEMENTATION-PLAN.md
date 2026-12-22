@@ -172,6 +172,15 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
 * Implement Validator durable atomic local blocks and startup recovery, Code Manager desired fixture table and comparison/repair, timed and post-update inventory reports.
 * Run both real Pi credential applications on host with the local broker. Exercise both startup orders, missed updates, corrupt blocks, nonzero stale indices, duplicate repairs, manager offline, service and broker restarts. Assert consistency between reported hashes and active local bytes; no authorization from corrupt/empty data.
 
+* As implemented in M2: the entry, block, message, table and both role modules are portable code in `opengate-core`; only the block files are in `opengate-posix`. Choices the requirements leave open:
+  * **Block files.** One file per provisioned block in `data_dir`: `block-NN.bin`, 208 bytes (marker `OGB1`, the 200 block bytes, their CRC-32 most significant byte first), replaced by writing a temporary file, syncing it, renaming it over the old file and syncing the directory.
+  * **Data directory guard.** The Validator creates the last component of `data_dir` when missing, holds an exclusive lock on it while running, and records its area and node ID in `owner.json`; with another identity it refuses to start (exit status 78) and changes nothing ([REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §3.3: no accidental reuse across areas, no automatic deletion or copying).
+  * **Faulty stored block.** It is left on disk, treated as empty and reported at every start until a block for that index is next received. At such an index even bytes equal to the active (empty) block are committed once, so that storage again holds the active block; Validator §3.2 step 2 otherwise applies unchanged.
+  * **Post-install report.** Sent 1000 ms after the first change since the last report, within the specified 5000 ms, so that a burst of repairs gives one report. A report that could not be handed to the MQTT library is tried again after 1000 ms.
+  * **Refused subscription.** If the broker refuses the block subscription the Validator publishes no inventory on that connection, because corrections could not arrive.
+  * **`update_id`.** 128 random bits from the operating system, as 32 hexadecimal digits.
+  * **Validator scope.** Until M3 the Validator service subscribes to the block topic only and publishes only its inventory, status and diagnostics.
+
 **Exit:** fixture table reconciles automatically in either startup order; cached valid blocks survive restart; all credential-plane unit and integration tests pass.
 
 ### M3 — Authorization and physical-node logic (host simulation)

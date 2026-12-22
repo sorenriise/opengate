@@ -19,11 +19,12 @@ add_library(opengate-posix STATIC
   src/clocks.cpp
   src/config_file.cpp
   src/console.cpp
+  src/file_block_store.cpp
   src/file_io.cpp
   src/jsonl_writer.cpp
   src/mosquitto_transport.cpp
+  src/random_id.cpp
   src/service.cpp
-  src/skeleton_main.cpp
 )
 add_library(opengate::posix ALIAS opengate-posix)
 

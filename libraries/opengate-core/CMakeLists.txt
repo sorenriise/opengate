@@ -18,8 +18,12 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(opengate-core STATIC
   src/base64.cpp
+  src/code_manager.cpp
   src/config.cpp
   src/crc32.cpp
+  src/credential.cpp
+  src/credential_messages.cpp
+  src/credential_table.cpp
   src/diagnostic.cpp
   src/hex.cpp
   src/json.cpp
@@ -29,6 +33,7 @@ add_library(opengate-core STATIC
   src/sha256.cpp
   src/text.cpp
   src/topics.cpp
+  src/validator_credentials.cpp
 )
 add_library(opengate::core ALIAS opengate-core)
 
