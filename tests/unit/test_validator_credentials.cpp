@@ -11,6 +11,7 @@
 
 #include "fakes.h"
 #include "opengate/code_manager.h"
+#include "opengate/gate_messages.h"
 #include "opengate/hex.h"
 #include "opengate/json.h"
 #include "opengate/validator_credentials.h"
@@ -544,13 +545,14 @@ struct ServiceFixture {
 
 TEST(ValidatorService, MqttSettingsHoldACompleteRepair) {
   const ManagedMqttConfig mqtt = validator::validator_mqtt_config(validator_config());
-  ASSERT_EQ(mqtt.subscriptions.size(), 1u);
+  ASSERT_EQ(mqtt.subscriptions.size(), 2u);
   EXPECT_EQ(mqtt.subscriptions[0].filter, kBlockTopic);
+  EXPECT_EQ(mqtt.subscriptions[1].filter, "hoa/gate/main/keypad/event") << "events last";
   EXPECT_EQ(mqtt.status_topic, "hoa/gate/main/validator-main/status");
   EXPECT_GE(mqtt.inbound_queue_capacity, kBlockCount);
 }
 
-TEST(ValidatorService, PublishesOnlyItsInventoryAndDiagnostics) {
+TEST(ValidatorService, DecidesEventsAndKeepsCodesAndHashesOutOfLogs) {
   ServiceFixture f;
   f.table.recover();
   validator::ValidatorService service(f.config, f.client, f.wall, f.monotonic, f.table, f.console);
@@ -560,15 +562,19 @@ TEST(ValidatorService, PublishesOnlyItsInventoryAndDiagnostics) {
   f.client.connect();
   service.poll();
   f.client.push(kBlockTopic, block_message(0, make_stub_block0()));
+  for (const char* code : {"1882", "4711"}) {
+    f.client.push("hoa/gate/main/keypad/event",
+                  *serialize_keypad_event(KeypadEvent{"e-1", 1766016000000, "keypad-main", code}));
+  }
   f.client.push("hoa/gate/main/keypad/event", R"({"code":"1882"})");
+  f.client.push("hoa/gate/main/other", "{}");
   service.poll();
   f.monotonic.now += kInventoryCoalesceMs;
   service.poll();
 
   for (const MqttMessage& message : f.client.published) {
-    EXPECT_TRUE(message.topic == kInventoryTopic ||
-                message.topic == "hoa/gate/main/log/validator-main")
-        << message.topic;
+    EXPECT_EQ(message.payload.find("\"code\""), std::string::npos) << message.topic;
+    EXPECT_EQ(message.payload.find("4711"), std::string::npos) << message.topic;
     // No digest ever appears in a diagnostic record.
     if (message.topic != kInventoryTopic) {
       EXPECT_EQ(message.payload.find("9f3e44e0"), std::string::npos);
@@ -582,10 +588,20 @@ TEST(ValidatorService, PublishesOnlyItsInventoryAndDiagnostics) {
             R"({"blocks_restored":0,"storage_faults":0})");
   EXPECT_EQ(service.counters().blocks_installed, 1u);
   EXPECT_EQ(service.counters().inventories_published, 2u);
-  EXPECT_EQ(service.unexpected_messages(), 1u) << "keypad events are not handled before M3";
+  EXPECT_EQ(service.unexpected_messages(), 1u);
+  EXPECT_EQ(f.client.published_on("hoa/gate/main/keypad/feedback").size(), 2u);
+  EXPECT_EQ(f.client.published_on("hoa/gate/main/actuator/cmd/open").size(), 1u);
+  EXPECT_EQ(f.client.published_on("hoa/gate/main/audit/keycode").size(), 3u);
   const std::string console = f.console_text();
   EXPECT_NE(console.find("installed credential block 0"), std::string::npos) << console;
   EXPECT_EQ(console.find("1882"), std::string::npos);
+  EXPECT_EQ(console.find("4711"), std::string::npos);
+  EXPECT_NE(console.find("accepted a code from keypad keypad-main (keycode_match)"),
+            std::string::npos)
+      << console;
+  EXPECT_NE(console.find("rejected a code from an unidentified keypad (malformed_event)"),
+            std::string::npos)
+      << console;
   EXPECT_NE(service.summary().find("blocks installed 1"), std::string::npos);
 }
 

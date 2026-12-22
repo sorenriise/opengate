@@ -16,6 +16,7 @@
 #include "opengate/clock.h"
 #include "opengate/credential.h"
 #include "opengate/credential_messages.h"
+#include "opengate/id_generator.h"
 #include "opengate/mqtt.h"
 
 namespace opengate {
@@ -54,13 +55,6 @@ class StubDesiredBlocks final : public DesiredBlocks {
   BlockBytes block0_;
   Sha256Digest digest0_;
   BlockBytes empty_{};
-};
-
-// Source of `update_id` values: unique for every logical publication.
-class IdGenerator {
- public:
-  virtual ~IdGenerator() = default;
-  virtual std::string next_id() = 0;
 };
 
 struct CodeManagerCounters {

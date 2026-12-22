@@ -75,6 +75,30 @@ std::string code_block_topic(std::string_view area) {
   return join3("hoa/gate/", area, "/auth/codes/block");
 }
 
+std::string keypad_event_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/keypad/event");
+}
+
+std::string keypad_feedback_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/keypad/feedback");
+}
+
+std::string open_command_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/actuator/cmd/open");
+}
+
+std::string actuator_result_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/actuator/result");
+}
+
+std::string actuator_state_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/actuator/state");
+}
+
+std::string audit_keycode_topic(std::string_view area) {
+  return join3("hoa/gate/", area, "/audit/keycode");
+}
+
 std::string inventory_topic(std::string_view area, std::string_view validator_id) {
   return join3(area_topic_root(area), "/auth/codes/inventory/", validator_id);
 }

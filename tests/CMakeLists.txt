@@ -24,6 +24,7 @@ target_link_libraries(opengate-test-support PUBLIC opengate::core)
 opengate_target_defaults(opengate-test-support)
 
 add_executable(opengate-unit-tests
+  unit/test_actuator_node.cpp
   unit/test_base64.cpp
   unit/test_build.cpp
   unit/test_code_manager.cpp
@@ -36,9 +37,12 @@ add_executable(opengate-unit-tests
   unit/test_file_block_store.cpp
   unit/test_file_io.cpp
   unit/test_fixture_blocks.cpp
+  unit/test_gate_messages.cpp
   unit/test_hex.cpp
   unit/test_json.cpp
   unit/test_jsonl_writer.cpp
+  unit/test_keypad_matrix.cpp
+  unit/test_keypad_node.cpp
   unit/test_log_record.cpp
   unit/test_logger_service.cpp
   unit/test_mqtt_client.cpp
@@ -47,6 +51,7 @@ add_executable(opengate-unit-tests
   unit/test_sha256.cpp
   unit/test_text_topics.cpp
   unit/test_validator_credentials.cpp
+  unit/test_validator_decisions.cpp
 )
 target_link_libraries(opengate-unit-tests PRIVATE
   opengate::core opengate::posix opengate-logger-service opengate-validator-service
@@ -85,6 +90,7 @@ if(OPENGATE_MOSQUITTO_BROKER AND OPENGATE_MOSQUITTO_PASSWD)
   add_executable(opengate-integration-tests
     integration/test_broker_config.cpp
     integration/test_credentials.cpp
+    integration/test_gate_path.cpp
     integration/test_logger.cpp
     integration/test_main.cpp
     integration/test_mqtt_adapters.cpp

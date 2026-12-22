@@ -1,5 +1,6 @@
 #include "opengate/credential_messages.h"
 
+#include "message_fields.h"
 #include "opengate/base64.h"
 #include "opengate/hex.h"
 #include "opengate/json.h"
@@ -8,35 +9,10 @@
 namespace opengate {
 namespace {
 
+using fields::text_member;
+using fields::timestamp_member;
+
 constexpr char kEncodingBase64[] = "base64";
-
-std::optional<std::string> nonempty_string_member(const Json& object, std::string_view name) {
-  const Json* value = json_member(object, name);
-  if (value == nullptr) {
-    return std::nullopt;
-  }
-  std::optional<std::string> text = json_string(*value);
-  if (!text || text->empty()) {
-    return std::nullopt;
-  }
-  return text;
-}
-
-std::optional<std::int64_t> timestamp_member(const Json& object) {
-  const Json* value = json_member(object, "timestamp");
-  if (value == nullptr) {
-    return std::nullopt;
-  }
-  const std::optional<std::uint64_t> timestamp = json_safe_uint(*value);
-  if (!timestamp) {
-    return std::nullopt;
-  }
-  return static_cast<std::int64_t>(*timestamp);
-}
-
-bool timestamp_in_range(std::int64_t timestamp) {
-  return timestamp >= 0 && static_cast<std::uint64_t>(timestamp) <= kJsonMaxSafeInteger;
-}
 
 }  // namespace
 
@@ -89,7 +65,7 @@ CodeBlockParseResult parse_code_block_message(std::string_view payload) {
   }
 
   CodeBlockMessage& message = result.message;
-  if (std::optional<std::string> text = nonempty_string_member(object, "update_id")) {
+  if (std::optional<std::string> text = text_member(object, "update_id")) {
     message.update_id = std::move(*text);
   } else {
     return fail(CodeBlockError::UpdateId);
@@ -99,12 +75,12 @@ CodeBlockParseResult parse_code_block_message(std::string_view payload) {
   } else {
     return fail(CodeBlockError::Timestamp);
   }
-  if (std::optional<std::string> text = nonempty_string_member(object, "source_node_id")) {
+  if (std::optional<std::string> text = text_member(object, "source_node_id")) {
     message.source_node_id = std::move(*text);
   } else {
     return fail(CodeBlockError::SourceNodeId);
   }
-  if (std::optional<std::string> text = nonempty_string_member(object, "version")) {
+  if (std::optional<std::string> text = text_member(object, "version")) {
     message.version = std::move(*text);
   } else {
     return fail(CodeBlockError::Version);
@@ -155,7 +131,7 @@ CodeBlockParseResult parse_code_block_message(std::string_view payload) {
 
 std::optional<std::string> serialize_code_block_message(const CodeBlockMessage& message) {
   if (message.update_id.empty() || message.source_node_id.empty() || message.version.empty() ||
-      !timestamp_in_range(message.timestamp) || message.block_index >= kBlockCount ||
+      !fields::is_timestamp(message.timestamp) || message.block_index >= kBlockCount ||
       first_malformed_slot(message.bytes)) {
     return std::nullopt;
   }
@@ -209,8 +185,8 @@ InventoryParseResult parse_inventory_message(std::string_view payload) {
   } else {
     return fail(InventoryError::Timestamp);
   }
-  std::optional<std::string> validator_id = nonempty_string_member(object, "validator_id");
-  if (!validator_id || !is_valid_identifier(*validator_id)) {
+  std::optional<std::string> validator_id = fields::node_id_member(object, "validator_id");
+  if (!validator_id) {
     return fail(InventoryError::ValidatorId);
   }
   result.message.validator_id = std::move(*validator_id);
@@ -231,7 +207,7 @@ InventoryParseResult parse_inventory_message(std::string_view payload) {
 }
 
 std::optional<std::string> serialize_inventory_message(const InventoryMessage& message) {
-  if (!is_valid_identifier(message.validator_id) || !timestamp_in_range(message.timestamp)) {
+  if (!is_valid_identifier(message.validator_id) || !fields::is_timestamp(message.timestamp)) {
     return std::nullopt;
   }
   Json digests = Json::array();

@@ -184,6 +184,54 @@ def check_actuator_result(payload):
     return obj
 
 
+def check_actuator_state(payload):
+    """REQ-GATE-ACTUATOR §4.4."""
+    obj = parse_object(payload)
+    state = member(obj, "state")
+    cmd_id = member(obj, "cmd_id")
+    reason = member(obj, "reason")
+    expected_reason = {"idle": None, "transmitting": None, "not_ready": "clock_unavailable",
+                       "fault": "hardware_fault"}
+    if not isinstance(state, str) or state not in expected_reason:
+        raise Malformed("state must be idle, transmitting, not_ready or fault")
+    if state == "transmitting":
+        require_string(obj, "cmd_id", 128)
+    elif cmd_id is not None:
+        raise Malformed("cmd_id must be null unless transmitting")
+    if reason != expected_reason[state]:
+        raise Malformed("reason %r does not belong to state %r" % (reason, state))
+    if "timestamp" in obj:  # omitted without a valid clock
+        require_timestamp(obj, "timestamp")
+    return obj
+
+
+def check_keycode_audit(payload):
+    """REQ-KEYCODE-VALIDATOR §5: credential-free decision record."""
+    obj = parse_object(payload)
+    if member(obj, "event_id") is not None:
+        require_string(obj, "event_id", 128)
+    if member(obj, "node_id") is not None:
+        require_node_id(obj, "node_id")
+    if "timestamp" in obj:
+        require_timestamp(obj, "timestamp")
+    decision = member(obj, "decision")
+    if decision not in ("accepted", "rejected"):
+        raise Malformed("decision must be accepted or rejected")
+    require_string(obj, "reason", 128)
+    index, meta = member(obj, "block_index"), member(obj, "entry_meta")
+    if decision == "accepted":
+        if type(index) is not int or not 0 <= index <= 49:
+            raise Malformed("block_index must be 0-49 for an accepted code")
+        if type(meta) is not int or not 0 <= meta <= 1023:
+            raise Malformed("entry_meta must be 0-1023 for an accepted code")
+    elif index is not None or meta is not None:
+        raise Malformed("block_index and entry_meta must be null for a rejection")
+    require_node_id(obj, "validator_id")
+    if "code" in obj:
+        raise Malformed("an audit record never contains the code")
+    return obj
+
+
 def check_inventory(payload):
     """REQ-KEYCODE-VALIDATOR §3.3."""
     obj = parse_object(payload)
@@ -246,6 +294,8 @@ MESSAGE_KINDS = {
     "keypad-feedback": check_keypad_feedback,
     "open-command": check_open_command,
     "actuator-result": check_actuator_result,
+    "actuator-state": check_actuator_state,
+    "keycode-audit": check_keycode_audit,
     "inventory": check_inventory,
     "code-block": check_code_block,
 }

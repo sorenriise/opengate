@@ -1,8 +1,8 @@
 // Keycode Validator service (docs/REQ-KEYCODE-VALIDATOR.md).
 //
-// M2: keeps the local credential blocks provisioned and durable, and reports
-// their hashes. Keypad events, feedback, open commands and audit records
-// arrive in M3; until then this program never opens a gate.
+// Keeps the local credential blocks provisioned and durable, reports their
+// hashes, and decides keypad events: feedback to the keypad, an open command
+// for a matching code, and a credential-free audit record.
 #include <chrono>
 #include <cstring>
 #include <thread>
@@ -36,7 +36,6 @@ int main(int argc, char** argv) {
   posix::install_stop_signals();
   console.info(std::string("version ") + kVersion + ", area " + config->area + ", node " +
                config->node_id + ", data directory " + config->validator->data_dir);
-  console.info("credential data plane only: keypad events are not processed yet");
 
   // Local recovery comes first and needs no broker.
   posix::FileBlockStore store(config->validator->data_dir);

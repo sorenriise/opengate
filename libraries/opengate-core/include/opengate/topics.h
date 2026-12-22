@@ -37,6 +37,20 @@ std::string inventory_filter(std::string_view area);
 // `topic` is not such a topic or the level is not a valid identifier.
 std::string_view inventory_topic_validator_id(std::string_view area, std::string_view topic);
 
+// "hoa/gate/<area>/keypad/event": completed entries, Keypad -> Validator.
+// Carries the submitted code; never logged.
+std::string keypad_event_topic(std::string_view area);
+// "hoa/gate/<area>/keypad/feedback": credential decisions, Validator -> Keypad.
+std::string keypad_feedback_topic(std::string_view area);
+// "hoa/gate/<area>/actuator/cmd/open": open commands (REQ-GATE-ACTUATOR §4.2).
+std::string open_command_topic(std::string_view area);
+// "hoa/gate/<area>/actuator/result": outcome of each command attempt.
+std::string actuator_result_topic(std::string_view area);
+// "hoa/gate/<area>/actuator/state": the Actuator's retained state.
+std::string actuator_state_topic(std::string_view area);
+// "hoa/gate/<area>/audit/keycode": credential-free decision records.
+std::string audit_keycode_topic(std::string_view area);
+
 // A topic a message can be published to: non-empty valid UTF-8 of at most
 // 65535 bytes without NUL or the wildcard characters `+` and `#`.
 bool is_valid_publish_topic(std::string_view topic);

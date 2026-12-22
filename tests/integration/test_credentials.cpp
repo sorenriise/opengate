@@ -15,21 +15,18 @@
 #include <gtest/gtest.h>
 #include <sys/stat.h>
 
-#include "code_manager_service.h"
 #include "integration.h"
 #include "opengate/code_manager.h"
 #include "opengate/credential_messages.h"
 #include "opengate/hex.h"
 #include "opengate/json.h"
 #include "opengate/posix/file_block_store.h"
-#include "opengate/posix/mosquitto_transport.h"
-#include "opengate/posix/random_id.h"
 #include "opengate/topics.h"
 #include "probe_client.h"
+#include "running_services.h"
 #include "service_program.h"
 #include "tcp_proxy.h"
 #include "temp_dir.h"
-#include "validator_service.h"
 
 namespace {
 
@@ -51,105 +48,6 @@ InventoryDigests desired_digests() {
   digests[0] = block_digest(make_stub_block0());
   return digests;
 }
-
-NodeConfig base_config(Role role, const std::string& area, const std::string& node_id,
-                       std::uint16_t port) {
-  NodeConfig config;
-  config.role = role;
-  config.area = area;
-  config.node_id = node_id;
-  config.client_id = area + "-" + node_id;
-  config.mqtt_brokers = {BrokerEndpoint{"127.0.0.1", port}};
-  config.mqtt_username = shared_broker().username();
-  config.mqtt_password = shared_broker().password();
-  return config;
-}
-
-NodeConfig validator_config(const std::string& area, const std::string& node_id,
-                            std::uint16_t port, const std::string& data_dir) {
-  NodeConfig config = base_config(Role::Validator, area, node_id, port);
-  config.validator.emplace();
-  config.validator->data_dir = data_dir;
-  return config;
-}
-
-ManagedMqttConfig fast(ManagedMqttConfig mqtt) {
-  mqtt.backoff_min_ms = 50;
-  mqtt.backoff_max_ms = 200;
-  return mqtt;
-}
-
-// Real elapsed time plus whatever a test adds, to pass 30 minutes at once.
-class SkippableClock final : public MonotonicClock {
- public:
-  std::uint64_t now_ms() override { return real_.now_ms() + skipped_.load(); }
-  void skip(std::uint64_t ms) { skipped_.fetch_add(ms); }
-
- private:
-  posix::SteadyClock real_;
-  std::atomic<std::uint64_t> skipped_{0};
-};
-
-// The Validator service in this process: real block files, real libmosquitto.
-struct RunningValidator {
-  RunningValidator(const NodeConfig& node_config, const std::string& console_path)
-      : config(node_config),
-        console_file(std::fopen(console_path.c_str(), "a")),
-        console("opengate-validator", console_file),
-        store(config.validator->data_dir),
-        table(store),
-        transport(node_connect_options(config)),
-        client(transport, mqtt_clock, fast(validator::validator_mqtt_config(config))) {
-    opened = store.open(config.area, config.node_id);
-    EXPECT_EQ(opened, FileBlockStore::OpenResult::Ok);
-    table.recover();
-    service = std::make_unique<validator::ValidatorService>(config, client, wall, clock, table,
-                                                            console);
-  }
-  ~RunningValidator() {
-    client.stop();
-    std::fclose(console_file);
-  }
-  void poll() { service->poll(); }
-
-  NodeConfig config;
-  std::FILE* console_file;
-  posix::Console console;
-  FileBlockStore store;
-  FileBlockStore::OpenResult opened = FileBlockStore::OpenResult::DirectoryFailed;
-  CredentialTable table;
-  posix::SystemWallClock wall;
-  posix::SteadyClock mqtt_clock;
-  SkippableClock clock;  // inventory schedule
-  posix::MosquittoTransport transport;
-  ManagedMqttClient client;
-  std::unique_ptr<validator::ValidatorService> service;
-};
-
-struct RunningManager {
-  RunningManager(const NodeConfig& node_config, const std::string& console_path)
-      : config(node_config),
-        console_file(std::fopen(console_path.c_str(), "a")),
-        console("opengate-code-manager", console_file),
-        transport(node_connect_options(config)),
-        client(transport, clock, fast(code_manager::code_manager_mqtt_config(config))),
-        service(config, client, wall, clock, ids, console) {}
-  ~RunningManager() {
-    client.stop();
-    std::fclose(console_file);
-  }
-  void poll() { service.poll(); }
-
-  NodeConfig config;
-  std::FILE* console_file;
-  posix::Console console;
-  posix::SystemWallClock wall;
-  posix::SteadyClock clock;
-  posix::RandomIdGenerator ids;
-  posix::MosquittoTransport transport;
-  ManagedMqttClient client;
-  code_manager::CodeManagerService service;
-};
 
 class CredentialIntegration : public ::testing::Test {
  protected:
