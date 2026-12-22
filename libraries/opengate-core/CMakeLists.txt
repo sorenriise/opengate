@@ -17,6 +17,8 @@ set(JSON_Install OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(opengate-core STATIC
+  src/actuator_node.cpp
+  src/backlight.cpp
   src/base64.cpp
   src/code_manager.cpp
   src/config.cpp
@@ -25,15 +27,20 @@ add_library(opengate-core STATIC
   src/credential_messages.cpp
   src/credential_table.cpp
   src/diagnostic.cpp
+  src/gate_messages.cpp
   src/hex.cpp
   src/json.cpp
+  src/keypad_matrix.cpp
+  src/keypad_node.cpp
   src/log_record.cpp
   src/mqtt_client.cpp
   src/redact.cpp
+  src/rf_schedule.cpp
   src/sha256.cpp
   src/text.cpp
   src/topics.cpp
   src/validator_credentials.cpp
+  src/validator_decisions.cpp
 )
 add_library(opengate::core ALIAS opengate-core)
 

@@ -11,8 +11,9 @@ HOA gate control system
 ## Status
 
 Milestones **M0 (contract and build foundation)**, **M1 (local broker and
-service/configuration foundation)** and **M2 (credential data plane on the
-Pi)** of the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
+service/configuration foundation)**, **M2 (credential data plane on the Pi)**
+and **M3 (authorization and physical-node logic, simulated on the host)** of the
+[implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
 
 * the build, the shared libraries and the shared test fixtures (M0);
 * the broker configuration with install instructions, and an isolated test
@@ -27,13 +28,18 @@ Pi)** of the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
   the block and inventory messages, the Validator's durable block table and
   its inventory reports, and the stub Code Manager, which publishes the two
   synthetic test codes and repairs whatever a Validator reports differently.
-  Both are working services; see [Credential data plane](#credential-data-plane).
+  Both are working services; see [Credential data plane](#credential-data-plane);
+* the path from a key press to an RF sequence (M3): the Validator's decisions,
+  feedback, open commands and audit records, and the complete keypad and
+  actuator logic as portable code, tested together through a real broker; see
+  [Gate path](#gate-path).
 
-**Nothing operates a gate yet.** The Validator keeps its credential blocks
-provisioned, but it does not yet read keypad events or publish feedback, open
-commands or audit records (M3). The two firmware skeletons only print a version
-banner: they join no network, configure no GPIO and cannot transmit. The only
-credentials anywhere are the two published synthetic test codes.
+**No hardware operates a gate yet.** The Validator is a working service and
+publishes real open commands, but the keypad and actuator logic so far runs only
+in the tests, with simulated keys and simulated RF. The two firmware skeletons
+only print a version banner: they join no network, configure no GPIO and cannot
+transmit (M4 and M5). The only credentials anywhere are the two published
+synthetic test codes; do not use the stub Code Manager with a real gate.
 
 ## Repository layout
 
@@ -57,7 +63,7 @@ tests/
   unit/                      GoogleTest unit tests
   integration/               tests against an isolated Mosquitto broker
   firmware/mqtt-adapter/     build-only ESP32-C3 link check of the MQTT adapter
-  support/                   test helpers (fakes, test broker, TCP proxy)
+  support/                   test helpers (fakes, virtual keypad and actuator, test broker, TCP proxy)
   fixtures/                  canonical blocks and MQTT messages (see its README)
 scripts/                     repeatable build and check commands
 docs/                        requirements and implementation plan
@@ -118,7 +124,8 @@ deployed equipment.
 
 They cover the broker settings (login, persistence, packet limit), the stub
 Logger, the credential data plane with the Validator and the Code Manager (in
-the test process and as the real programs), and the MQTT client's lifecycle
+the test process and as the real programs), the gate path with virtual keypads
+and actuators, and the MQTT client's lifecycle
 through both transports: libmosquitto,
 and on Linux also espMqttClient, the library the ESP32 firmware uses. A small
 TCP proxy in the tests cuts and stalls connections to produce the loss cases
@@ -234,6 +241,36 @@ be empty. It keeps no record of what a Validator has; only the next inventory
 says so. Either program may start first, and blocks already stored keep
 working while the Code Manager or the broker is away.
 
+## Gate path
+
+What M3 implements, and where
+([REQ-KEYCODE-VALIDATOR](docs/REQ-KEYCODE-VALIDATOR.md) §4 and §5,
+[REQ-KEYPAD-ESP32](docs/REQ-KEYPAD-ESP32.md),
+[REQ-GATE-ACTUATOR](docs/REQ-GATE-ACTUATOR.md)):
+
+| Part | Code |
+| --- | --- |
+| Event, feedback, open command, result, state and audit messages | `opengate/gate_messages.h` |
+| The Validator's decision on a keypad event | `opengate/validator_decisions.h` |
+| Matrix scanning and debouncing; backlight patterns | `opengate/keypad_matrix.h`, `opengate/backlight.h` |
+| Digit entry, submission and the two-second feedback window | `opengate/keypad_node.h` |
+| RF schedule (OOK frame timing) | `opengate/rf_schedule.h` |
+| Command guards, consumed IDs, RF supervision, state and results | `opengate/actuator_node.h`, `opengate/consumed_ids.h` |
+
+The hardware is behind three small interfaces: `KeypadPins` (rows and columns),
+the backlight level, and `RfTransmitter`. The tests implement them with
+simulated switches and a simulated transmitter; the firmware will implement them
+with GPIO and a timing peripheral in M5.
+
+**One request opens at most once.** The open command takes its ID and its
+five-second lifetime from the keypad event, so handling an event twice gives the
+same command, and the Actuator records an ID before it starts RF. Nothing is
+queued for a later connection: a lost connection ends the keypad's wait, drops
+undelivered commands and stops a running RF sequence for good.
+
+**The code stays in the event.** Feedback, commands, audit records, diagnostics
+and service logs never contain a submitted code; the tests check this.
+
 ## Versions
 
 Pinned in the repository:
@@ -286,21 +323,21 @@ or the Bluetooth stack reappear.
 
 ### What has been verified
 
-Results of 2026-12-21. "CI" is the GitHub Actions workflow in
+Results of 2026-12-22. "CI" is the GitHub Actions workflow in
 `.github/workflows/ci.yml`, which repeats these checks on every pull request
 and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 215 unit tests, 51 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 4 of them with the real Validator and Code Manager programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 277 of 277 pass |
-| Credential data plane under AddressSanitizer and UndefinedBehaviorSanitizer (its unit and integration tests) | Linux x86-64: GCC 13.3.0 | Nothing reported |
-| MQTT client and Logger under ThreadSanitizer (unit and integration tests) | Linux x86-64: GCC 13.3.0 | No data race reported; the test-only probe client leaves four libmosquitto threads unjoined |
-| Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 296 checks pass |
-| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 277 of 277 pass |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 277 of 277 pass |
-| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 266 of 266 pass (1 of them skips itself) |
-| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 74 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| All CTest entries: 279 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 357 of 357 pass |
+| All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
+| Gate path integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
+| Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
+| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 357 of 357 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 357 of 357 pass |
+| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 345 of 345 pass (1 of them skips itself) |
+| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 81 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
 Linux machine.

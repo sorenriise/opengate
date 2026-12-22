@@ -36,6 +36,8 @@ members are well-formed; duplicate member names are malformed
 | `keypad-feedback/` | `hoa/gate/<area>/keypad/feedback` | Keypad §5 |
 | `open-command/` | `hoa/gate/<area>/actuator/cmd/open` | Actuator §4.2 |
 | `actuator-result/` | `hoa/gate/<area>/actuator/result` | Actuator §4.4 |
+| `actuator-state/` | `hoa/gate/<area>/actuator/state` | Actuator §4.4 |
+| `keycode-audit/` | `hoa/gate/<area>/audit/keycode` | Validator §5 |
 | `inventory/` | `hoa/gate/<area>/auth/codes/inventory/<validator_id>` | Validator §3.3 |
 | `code-block/` | `hoa/gate/<area>/auth/codes/block` | Validator §3.1 and §2 |
 

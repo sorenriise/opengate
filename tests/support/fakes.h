@@ -5,9 +5,11 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "opengate/clock.h"
@@ -25,8 +27,15 @@ class FakeMonotonicClock final : public MonotonicClock {
 
 class FakeWallClock final : public WallClock {
  public:
-  std::optional<std::int64_t> now_utc_ms() override { return now; }
+  std::optional<std::int64_t> now_utc_ms() override {
+    const std::optional<std::int64_t> value = now;
+    if (now) {
+      *now += advance_per_read;
+    }
+    return value;
+  }
   std::optional<std::int64_t> now;  // nullopt: clock not valid
+  std::int64_t advance_per_read = 0;  // time passing while the code runs
 };
 
 // Records what ManagedMqttClient asks of the MQTT library and lets a test play
@@ -115,6 +124,9 @@ class FakeMqttClient final : public MqttClient {
   }
   PublishResult publish(std::string_view topic, std::string_view payload, std::uint8_t qos,
                         bool retain) override {
+    if (before_publish) {
+      before_publish(topic);
+    }
     if (!current.connected) {
       return PublishResult::NotConnected;
     }
@@ -139,13 +151,25 @@ class FakeMqttClient final : public MqttClient {
     ++current.losses;
     inbox.clear();
   }
-  void push(const std::string& topic, const std::string& payload, bool retain = false) {
-    inbox.push_back(MqttMessage{topic, payload, 1, retain, false, current.generation});
+  void push(const std::string& topic, const std::string& payload, bool retain = false,
+            bool dup = false) {
+    inbox.push_back(MqttMessage{topic, payload, 1, retain, dup, current.generation});
+  }
+  // Payloads published on one topic, in order.
+  std::vector<std::string> published_on(const std::string& topic) const {
+    std::vector<std::string> out;
+    for (const MqttMessage& message : published) {
+      if (message.topic == topic) {
+        out.push_back(message.payload);
+      }
+    }
+    return out;
   }
 
   MqttStatus current;
   std::deque<MqttMessage> inbox;
   std::vector<MqttMessage> published;
+  std::function<void(std::string_view topic)> before_publish;  // e.g. to cut the connection
   PublishResult publish_result = PublishResult::Accepted;
   int polls = 0;
 };

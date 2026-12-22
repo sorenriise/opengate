@@ -16,10 +16,10 @@ git).
 | `systemd/mosquitto.service.d/opengate.conf` | Broker restart drop-in, see [projects/mqtt-broker](../projects/mqtt-broker/README.md) |
 
 Status: the Logger, the Validator and the Code Manager are working services.
-The Validator so far only keeps its credential blocks provisioned; it starts
-deciding keypad entries in M3. The Code Manager is a stub that publishes the
-two synthetic test codes: a development and bench fixture, not a production
-credential source.
+The Validator decides keypad entries: for a matching code it publishes an open
+command. The Code Manager is a stub that publishes the two synthetic test codes
+printed in this repository: a development and bench fixture, not a production
+credential source. Never run it on a system that can operate a real gate.
 
 ## Check a configuration
 

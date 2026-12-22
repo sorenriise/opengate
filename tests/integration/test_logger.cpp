@@ -11,12 +11,12 @@
 
 #include "fakes.h"
 #include "integration.h"
-#include "logger_service.h"
 #include "opengate/diagnostic.h"
 #include "opengate/json.h"
 #include "opengate/posix/mosquitto_transport.h"
 #include "opengate/topics.h"
 #include "probe_client.h"
+#include "running_services.h"
 #include "service_program.h"
 #include "tcp_proxy.h"
 #include "temp_dir.h"
@@ -25,77 +25,6 @@ namespace {
 
 using namespace opengate;
 using namespace opengate::testing;
-
-NodeConfig logger_config(const std::string& area, std::uint16_t port, const std::string& file) {
-  NodeConfig config;
-  config.role = Role::Logger;
-  config.area = area;
-  config.node_id = "logger-main";
-  config.client_id = area + "-logger-main";
-  config.mqtt_brokers = {BrokerEndpoint{"127.0.0.1", port}};
-  config.mqtt_username = shared_broker().username();
-  config.mqtt_password = shared_broker().password();
-  config.logger.emplace();
-  config.logger->site = "hoa-demo";
-  const std::string root = area_topic_root(area);
-  config.logger->log_topics = {root + "/audit/keycode", root + "/actuator/cmd/open",
-                               root + "/actuator/result", root + "/log/+",
-                               root + "/keypad-main/status"};
-  config.logger->log_file = file;
-  return config;
-}
-
-// The Logger service in this process, on the real libmosquitto adapter.
-struct RunningLogger {
-  RunningLogger(const NodeConfig& node_config, const std::string& console_path)
-      : config(node_config),
-        console_file(std::fopen(console_path.c_str(), "w")),
-        console("opengate-logger", console_file),
-        writer(config.logger->log_file),
-        transport(node_connect_options(config)),
-        client(transport, clock, fast(logger::logger_mqtt_config(config))),
-        service(config, client, writer, console) {}
-  ~RunningLogger() {
-    client.stop();
-    std::fclose(console_file);
-  }
-
-  static ManagedMqttConfig fast(ManagedMqttConfig mqtt) {
-    mqtt.backoff_min_ms = 50;
-    mqtt.backoff_max_ms = 200;
-    return mqtt;
-  }
-
-  bool run_until(const std::function<bool()>& done, int timeout_ms = 8000) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    while (true) {
-      service.poll();
-      if (done()) {
-        return true;
-      }
-      if (std::chrono::steady_clock::now() >= deadline) {
-        return false;
-      }
-      std::this_thread::sleep_for(std::chrono::milliseconds(2));
-    }
-  }
-  bool run_until_logged(std::uint64_t count) {
-    return run_until([&] { return service.counters().logged >= count; });
-  }
-  bool run_until_subscribed() {
-    return run_until([&] { return client.status().subscriptions_active; });
-  }
-
-  NodeConfig config;
-  std::FILE* console_file;
-  posix::Console console;
-  posix::JsonlWriter writer;
-  posix::SteadyClock clock;
-  posix::MosquittoTransport transport;
-  ManagedMqttClient client;
-  logger::LoggerService service;
-};
 
 class LoggerIntegration : public ::testing::Test {
  protected:

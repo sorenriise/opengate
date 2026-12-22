@@ -1,5 +1,8 @@
 #include "validator_service.h"
 
+#include <utility>
+#include <vector>
+
 namespace opengate::validator {
 namespace {
 
@@ -17,8 +20,12 @@ Json faulty_block_indices(const CredentialTable& table) {
 }  // namespace
 
 ManagedMqttConfig validator_mqtt_config(const NodeConfig& config) {
-  ManagedMqttConfig mqtt =
-      node_mqtt_config(config, ValidatorCredentials::subscriptions(config.area));
+  // Keypad events last, see ValidatorDecisions::subscriptions().
+  std::vector<MqttSubscription> subscriptions = ValidatorCredentials::subscriptions(config.area);
+  for (MqttSubscription& subscription : ValidatorDecisions::subscriptions(config.area)) {
+    subscriptions.push_back(std::move(subscription));
+  }
+  ManagedMqttConfig mqtt = node_mqtt_config(config, std::move(subscriptions));
   mqtt.inbound_queue_capacity = 128;
   return mqtt;
 }
@@ -31,7 +38,8 @@ ValidatorService::ValidatorService(const NodeConfig& config, MqttClient& client,
       console_(console),
       diagnostics_(client, wall_clock, monotonic_clock, config.area, config.node_id),
       credentials_(client, wall_clock, monotonic_clock, table, config.area, config.node_id,
-                   this) {
+                   this),
+      decisions_(client, wall_clock, table, config.area, config.node_id, this) {
   const CredentialTable::Recovery& recovery = table_.recovery();
   Json details = Json::object();
   details["blocks_restored"] = recovery.restored;
@@ -58,8 +66,8 @@ void ValidatorService::poll() {
 
   MqttMessage message;
   while (client_.receive(message)) {
-    if (!credentials_.handle(message)) {
-      ++unexpected_messages_;  // nothing else is subscribed in this milestone
+    if (!credentials_.handle(message) && !decisions_.handle(message)) {
+      ++unexpected_messages_;
     }
   }
   credentials_.poll();
@@ -80,9 +88,9 @@ void ValidatorService::report_connection() {
   if (status.subscriptions_settled && status.generation != reported_generation_) {
     reported_generation_ = status.generation;
     if (status.subscriptions_refused > 0) {
-      // Without the block subscription corrections cannot arrive, so no
-      // inventory is published on this connection.
-      console_.error("the broker refused the credential block subscription; "
+      // Both subscriptions are required: without them corrections cannot
+      // arrive, or no events do. Nothing is authorized or reported.
+      console_.error("the broker refused a required subscription; no code is accepted and "
                      "no inventory is reported on this connection");
     }
   }
@@ -123,14 +131,43 @@ void ValidatorService::block_persist_failed(std::size_t index) {
                       std::move(details));
 }
 
+// Never the submitted code: the decision does not carry it.
+void ValidatorService::event_decided(const KeycodeDecision& decision) {
+  const KeycodeAudit& audit = decision.audit;
+  std::string text = (audit.accepted ? "accepted" : "rejected") + std::string(" a code from ") +
+                     (audit.node_id ? "keypad " + *audit.node_id : "an unidentified keypad") +
+                     " (" + audit.reason + ")";
+  if (audit.accepted) {
+    text += decision.command_sent
+                ? "; open command sent"
+                : "; no open command sent (deadline passed or connection lost)";
+  }
+  if (!decision.audit_sent) {
+    text += "; the audit record could not be published";
+  }
+  if (audit.accepted && !decision.command_sent) {
+    console_.warning(text);
+  } else {
+    console_.info(text);
+  }
+}
+
+void ValidatorService::retained_event_discarded() {
+  console_.warning("discarded a retained keypad event");
+}
+
 std::string ValidatorService::summary() const {
   const ValidatorCredentialCounters& counters = credentials_.counters();
+  const ValidatorDecisionCounters& decisions = decisions_.counters();
   const MqttCounters mqtt = client_.counters();
   return "blocks installed " + std::to_string(counters.blocks_installed) + ", unchanged " +
          std::to_string(counters.blocks_unchanged) + ", rejected " +
          std::to_string(counters.blocks_rejected_invalid + counters.blocks_rejected_retained) +
          ", storage failures " + std::to_string(counters.persist_failures) +
          ", inventories published " + std::to_string(counters.inventories_published) +
+         ", codes accepted " + std::to_string(decisions.accepted) + ", rejected " +
+         std::to_string(decisions.rejected) + ", open commands sent " +
+         std::to_string(decisions.commands_published) +
          ", dropped (queue full) " + std::to_string(mqtt.dropped_queue_full);
 }
 
