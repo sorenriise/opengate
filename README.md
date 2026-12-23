@@ -401,8 +401,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** Each firmware takes about 1,280 KB of flash and 41 KB of static RAM. The
-flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** Each firmware takes about 1,279 KB of flash, 65 % of its slot, and 42 KB of
+static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
@@ -429,8 +429,9 @@ and reports tool versions and results as annotations on the run.
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
 | ESP32 web interface in a browser, from first setup to a changed configuration, phone and desktop size | `opengate-ui-preview` (simulated hardware) with Chromium; a one-time scripted check, not part of the repository | Works |
 | ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check, not part of the repository | Works |
-| All CTest entries | CI, Linux x86-64, Linux arm64 as on the Pi 5, and macOS on Apple silicon | See the run on the pull request |
-| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for every C++ file; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | See the run on the pull request |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 432 of 432 pass |
+| All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
+| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 106 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.
 
