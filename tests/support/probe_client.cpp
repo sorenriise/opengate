@@ -14,6 +14,7 @@ ProbeClient::ProbeClient(std::string client_id, std::uint16_t port, std::string 
   mosquitto_lib_init();
   client_ = mosquitto_new(client_id.c_str(), true, this);
   mosquitto_int_option(client_, MOSQ_OPT_PROTOCOL_VERSION, MQTT_PROTOCOL_V311);
+  mosquitto_threaded_set(client_, true);
   if (!username.empty()) {
     mosquitto_username_pw_set(client_, username.c_str(), password.c_str());
   }
@@ -26,8 +27,8 @@ ProbeClient::ProbeClient(std::string client_id, std::uint16_t port, std::string 
 
 ProbeClient::~ProbeClient() {
   mosquitto_disconnect(client_);
-  if (loop_started_) {
-    mosquitto_loop_stop(client_, false);
+  if (loop_.joinable()) {
+    loop_.join();
   }
   mosquitto_destroy(client_);
 }
@@ -83,9 +84,8 @@ std::optional<int> ProbeClient::connect(int timeout_ms) {
   if (mosquitto_connect(client_, "127.0.0.1", port_, 30) != MOSQ_ERR_SUCCESS) {
     return std::nullopt;
   }
-  if (!loop_started_) {
-    mosquitto_loop_start(client_);
-    loop_started_ = true;
+  if (!loop_.joinable()) {
+    loop_ = std::thread([client = client_] { mosquitto_loop_forever(client, 100, 1); });
   }
   std::unique_lock<std::mutex> lock(mutex_);
   changed_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
