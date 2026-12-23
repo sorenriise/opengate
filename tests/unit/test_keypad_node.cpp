@@ -20,7 +20,9 @@ const char kFeedbackTopic[] = "hoa/gate/main/keypad/feedback";
 constexpr std::int64_t kStart = 1766016000000;
 
 struct Fixture {
-  Fixture() : node(client, wall, monotonic, ids, "main", "keypad-main") {
+  Fixture()
+      : diagnostics(client, wall, monotonic, "main", "keypad-main"),
+        node(client, wall, monotonic, ids, diagnostics, "main", "keypad-main") {
     wall.now = kStart;
     monotonic.now = 5000;
     client.connect();
@@ -85,6 +87,7 @@ struct Fixture {
   FakeWallClock wall;
   FakeMonotonicClock monotonic;
   SequenceIdGenerator ids;
+  DiagnosticPublisher diagnostics;
   KeypadNode node;
 };
 

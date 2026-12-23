@@ -3,13 +3,12 @@
 #
 #   1. every C++ file is compiled as C++17 (-std=gnu++17 in effect) and with
 #      the required espMqttClient setting (scripts/check_firmware_flags.py);
-#   2. projects/keypad, projects/actuator and the build-only MQTT adapter
-#      link check (tests/firmware/mqtt-adapter) compile and link (no device
-#      needed, nothing is uploaded);
+#   2. projects/keypad and projects/actuator compile, link and fit into one of
+#      the two firmware slots (no device needed, nothing is uploaded);
 #   3. all projects use the same libraries/opengate-core sources: after an
 #      edit to a shared source file, each project recompiles it;
-#   4. no AsyncTCP code is in any linked image, and the MQTT adapter is in
-#      the link check's image (scripts/check_firmware_link.py).
+#   4. no AsyncTCP, TLS, Matter or Bluetooth code is in a linked image, and the
+#      common platform is (scripts/check_firmware_link.py).
 #
 # Usage: scripts/check-firmware.sh
 # Needs PlatformIO Core (`pio`) on PATH and Python 3. Set PIO to use another
@@ -21,7 +20,7 @@ cd "$repo_root"
 
 PIO="${PIO:-pio}"
 PYTHON="${PYTHON:-python3}"
-projects=(projects/keypad projects/actuator tests/firmware/mqtt-adapter)
+projects=(projects/keypad projects/actuator)
 build_env="esp32c3_supermini"
 shared_source="libraries/opengate-core/src/crc32.cpp"
 log_dir="$(mktemp -d)"
@@ -83,12 +82,7 @@ done
 
 echo "== Checking the linked images"
 for project in "${projects[@]}"; do
-  map="$project/.pio/build/$build_env/firmware.map"
-  if [ "$project" = "tests/firmware/mqtt-adapter" ]; then
-    "$PYTHON" scripts/check_firmware_link.py --require-adapter "$map"
-  else
-    "$PYTHON" scripts/check_firmware_link.py "$map"
-  fi
+  "$PYTHON" scripts/check_firmware_link.py "$project/.pio/build/$build_env/firmware.map"
 done
 
 echo "== Firmware checks passed"

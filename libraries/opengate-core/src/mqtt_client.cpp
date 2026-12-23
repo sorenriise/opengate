@@ -120,6 +120,7 @@ void ManagedMqttClient::poll() {
 
   switch (phase_) {
     case Phase::Stopped:
+    case Phase::Suspended:
       return;
 
     case Phase::Idle:
@@ -324,9 +325,28 @@ MqttCounters ManagedMqttClient::counters() {
 }
 
 void ManagedMqttClient::stop() {
-  if (phase_ == Phase::Stopped) {
-    return;
+  if (phase_ != Phase::Stopped) {
+    end_connection();
+    phase_ = Phase::Stopped;
   }
+}
+
+void ManagedMqttClient::suspend() {
+  if (phase_ != Phase::Stopped && phase_ != Phase::Suspended) {
+    end_connection();
+    phase_ = Phase::Suspended;
+  }
+}
+
+void ManagedMqttClient::resume() {
+  if (phase_ == Phase::Suspended) {
+    phase_ = Phase::Idle;
+    next_attempt_ms_ = clock_.now_ms();
+    backoff_ms_ = config_.backoff_min_ms;
+  }
+}
+
+void ManagedMqttClient::end_connection() {
   bool connected = false;
   {
     const std::lock_guard<std::mutex> lock(mutex_);
@@ -337,7 +357,6 @@ void ManagedMqttClient::stop() {
   }
   invalidate_attempt(MqttFailure::None);
   transport_.abandon();
-  phase_ = Phase::Stopped;
 }
 
 // --- transport events (any thread) ------------------------------------------

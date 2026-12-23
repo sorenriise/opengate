@@ -29,11 +29,13 @@ add_executable(opengate-unit-tests
   unit/test_build.cpp
   unit/test_code_manager.cpp
   unit/test_config.cpp
+  unit/test_config_store.cpp
   unit/test_crc32.cpp
   unit/test_credential.cpp
   unit/test_credential_messages.cpp
   unit/test_credential_table.cpp
   unit/test_diagnostic.cpp
+  unit/test_esp32_node.cpp
   unit/test_file_block_store.cpp
   unit/test_file_io.cpp
   unit/test_fixture_blocks.cpp
@@ -49,9 +51,11 @@ add_executable(opengate-unit-tests
   unit/test_redact.cpp
   unit/test_service.cpp
   unit/test_sha256.cpp
+  unit/test_station_manager.cpp
   unit/test_text_topics.cpp
   unit/test_validator_credentials.cpp
   unit/test_validator_decisions.cpp
+  unit/test_web_app.cpp
 )
 target_link_libraries(opengate-unit-tests PRIVATE
   opengate::core opengate::posix opengate-logger-service opengate-validator-service
@@ -64,6 +68,14 @@ opengate_target_defaults(opengate-unit-tests)
 
 # One CTest entry per test case, discovered when ctest runs.
 gtest_discover_tests(opengate-unit-tests TEST_PREFIX "unit." DISCOVERY_MODE PRE_TEST)
+
+# The ESP32 web interface on this computer, with simulated hardware. Not a test:
+# for looking at the page (README, "Web interface preview").
+add_executable(opengate-ui-preview tools/ui_preview.cpp)
+target_link_libraries(opengate-ui-preview PRIVATE opengate::core opengate-test-support)
+target_compile_definitions(opengate-ui-preview PRIVATE
+  OPENGATE_CONFIG_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/config/examples")
+opengate_target_defaults(opengate-ui-preview)
 
 # --- Integration tests against an isolated Mosquitto broker -----------------
 #

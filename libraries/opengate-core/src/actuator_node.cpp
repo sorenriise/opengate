@@ -8,8 +8,8 @@ namespace opengate {
 
 ActuatorNode::ActuatorNode(MqttClient& client, WallClock& wall_clock,
                            MonotonicClock& monotonic_clock, RfTransmitter& rf,
-                           const ActuatorConfig& config, std::string_view area,
-                           std::string_view node_id)
+                           DiagnosticPublisher& diagnostics, const ActuatorConfig& config,
+                           std::string_view area)
     : client_(client),
       wall_clock_(wall_clock),
       monotonic_clock_(monotonic_clock),
@@ -18,7 +18,7 @@ ActuatorNode::ActuatorNode(MqttClient& client, WallClock& wall_clock,
       command_topic_(open_command_topic(area)),
       result_topic_(actuator_result_topic(area)),
       state_topic_(actuator_state_topic(area)),
-      diagnostics_(client, wall_clock, monotonic_clock, area, node_id),
+      diagnostics_(diagnostics),
       consumed_(config.consumed_id_capacity) {
   rf_.force_low();
   if (!schedule_) {

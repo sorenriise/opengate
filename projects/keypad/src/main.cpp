@@ -1,17 +1,25 @@
 // OpenGate keypad firmware (docs/REQ-KEYPAD-ESP32.md).
 //
-// M0 build skeleton: proves that this PlatformIO project compiles as C++17
-// against the shared opengate-core and opengate-arduino libraries. It scans no
-// keys, joins no network and publishes nothing. No GPIO is configured.
-#include <Arduino.h>
+// M4: the common ESP32 platform (docs/REQ-ESP32-COMMON.md). The node can be
+// configured, joins Wi-Fi and MQTT, shows its web interface and takes updates.
+// It configures no GPIO and scans no keys and drives no backlight; that comes with M5.
+#include "opengate/arduino/esp32_firmware.h"
+#include "opengate/arduino/platform_only_role.h"
+#include "opengate/keypad_node.h"
 
-#include "opengate/arduino/build_info.h"
+namespace {
+
+opengate::arduino::PlatformOnlyRole role(
+    opengate::Role::Keypad,
+    [](const opengate::NodeConfig& config) { return opengate::KeypadNode::subscriptions(config.area); });
+opengate::arduino::Esp32Firmware firmware(role);
+
+}  // namespace
 
 void setup() {
-  Serial.begin(115200);
-  opengate::arduino::print_build_info(Serial, "keypad");
+  firmware.begin();
 }
 
 void loop() {
-  delay(1000);
+  firmware.poll();
 }

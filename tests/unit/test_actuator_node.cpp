@@ -101,8 +101,10 @@ struct Fixture {
   void boot() {
     node.reset();
     monotonic.now = 0;
-    node = std::make_unique<ActuatorNode>(client, wall, monotonic, rf, config, "main",
-                                          "actuator-main");
+    diagnostic = std::make_unique<DiagnosticPublisher>(client, wall, monotonic, "main",
+                                                       "actuator-main");
+    node = std::make_unique<ActuatorNode>(client, wall, monotonic, rf, *diagnostic, config,
+                                          "main");
   }
   OpenCommand command(const std::string& id, std::int64_t age = 100) const {
     return open_command_for_event(KeypadEvent{id, *wall.now - age, "keypad-main", "1882"},
@@ -166,6 +168,7 @@ struct Fixture {
   FakeWallClock wall;
   FakeMonotonicClock monotonic;
   SimulatedRf rf;
+  std::unique_ptr<DiagnosticPublisher> diagnostic;
   std::unique_ptr<ActuatorNode> node;
 };
 
@@ -383,7 +386,8 @@ TEST(ActuatorNode, ACommandConsumedAsTheConnectionEndsNeverStarts) {
   };
   Fixture f;
   CuttingClock wall;
-  ActuatorNode node(f.client, wall, f.monotonic, f.rf, f.config, "main", "actuator-main");
+  DiagnosticPublisher diagnostics(f.client, wall, f.monotonic, "main", "actuator-main");
+  ActuatorNode node(f.client, wall, f.monotonic, f.rf, diagnostics, f.config, "main");
   wall.client = &f.client;
   wall.node = &node;
   node.poll();

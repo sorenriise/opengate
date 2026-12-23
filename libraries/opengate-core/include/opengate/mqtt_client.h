@@ -77,11 +77,18 @@ class ManagedMqttClient final : public MqttClient, private MqttTransportSink {
   // connected, disconnects and does not reconnect.
   void stop();
 
+  // Ends the connection the same way, but only until resume(). For a node whose
+  // network is gone or that must not operate at the moment. The connection
+  // generation ends at once, so everything that belongs to it is discarded.
+  void suspend();
+  void resume();
+  bool suspended() const { return phase_ == Phase::Suspended; }
+
   // The broker candidate used by the current or most recent attempt.
   std::size_t broker_index() const { return broker_index_; }
 
  private:
-  enum class Phase { Idle, Connecting, Subscribing, Active, Stopped };
+  enum class Phase { Idle, Connecting, Subscribing, Active, Suspended, Stopped };
   enum class SubState : std::uint8_t { Pending, Granted, Refused };
 
   struct PendingAck {
@@ -109,6 +116,7 @@ class ManagedMqttClient final : public MqttClient, private MqttTransportSink {
                             const std::uint8_t* data, std::size_t size, std::size_t index,
                             std::size_t total, std::uint8_t qos, bool retain, bool dup) override;
 
+  void end_connection();
   void start_attempt(std::uint64_t now);
   void fail_attempt(std::uint64_t now, MqttFailure reason);
   bool send_subscriptions();

@@ -10,7 +10,8 @@
 namespace opengate {
 
 KeypadNode::KeypadNode(MqttClient& client, WallClock& wall_clock, MonotonicClock& monotonic_clock,
-                       IdGenerator& ids, std::string_view area, std::string_view node_id)
+                       IdGenerator& ids, DiagnosticPublisher& diagnostics, std::string_view area,
+                       std::string_view node_id)
     : client_(client),
       wall_clock_(wall_clock),
       monotonic_clock_(monotonic_clock),
@@ -18,7 +19,7 @@ KeypadNode::KeypadNode(MqttClient& client, WallClock& wall_clock, MonotonicClock
       node_id_(node_id),
       event_topic_(keypad_event_topic(area)),
       feedback_topic_(keypad_feedback_topic(area)),
-      diagnostics_(client, wall_clock, monotonic_clock, area, node_id) {
+      diagnostics_(diagnostics) {
   digits_.reserve(kCodeMaxDigits);
 }
 
