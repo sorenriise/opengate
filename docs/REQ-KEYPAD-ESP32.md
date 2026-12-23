@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.6)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.7)
 
 ## 1\. Purpose & Architectural Role
 
@@ -58,7 +58,7 @@ The entry logic is hardware-independent, with injected monotonic milliseconds, w
 
 A multi-key input error in IDLE or COLLECTING clears the entry and starts the rejected pattern, without publishing. In AWAITING_FEEDBACK or SHOW_RESULT, treat it as a post-submission local error. The same rejection pattern coalescing applies. After SHOW_RESULT completes, any later key starts a new input operation under IDLE rules; the trailing-`#` exception applies only while the automatic submission's pending or result state is active.
 
-Apply due timeouts/pattern completions before processing inputs at the same monotonic instant (e.g., a key at exactly 15,000 ms inactivity is processed from IDLE; feedback at exactly 2,000 ms is too late). For a key and feedback at the same instant, process the key first. Suppressing late feedback or showing a local error does not cancel an already-published request or retract an already-executed gate command. The keypad is not an actuator or authorization node.
+Apply due timeouts/pattern completions before processing inputs at the same monotonic instant (e.g., a key at exactly 15,000 ms inactivity is processed from IDLE; feedback at exactly 2,000 ms is too late). For a key and feedback at the same instant, process the key first. Suppressing late feedback or showing a local error does not cancel an already-published request or retract an already-executed gate command. The keypad is not an actuator or authorization node. The accepted pattern is best effort: it says that the Validator accepted the code, not that the gate moved. The RF link is one-way, so no node knows whether the gate opened, and in rare cases (deadline or connection loss right after the feedback) the open command is withheld although the pattern was shown.
 
 ### 3.3. Submission and two-second feedback window
 

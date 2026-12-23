@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.8)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.9)
 
 ## 1. Scope
 
@@ -215,7 +215,7 @@ These values are collected from the current behavior/wire requirements for imple
 | Max command producer ID length | 64 UTF-8 bytes | Actuator §4 |
 | Max reason string length | 128 UTF-8 bytes; Validator feedback/audit reasons are free-form diagnostics | Keypad §5; Actuator §4; Validator §5 |
 | Unknown JSON members in MQTT messages | Permitted and ignored by receivers (useful for future tracing); duplicate member names are malformed. Required members keep their specified types. Does not apply to configuration files, which reject unknown keys (§2). | All node MQTT contracts |
-| Wall clock | Assumed synchronized and always valid on every node in v1 (OS-managed NTP on Pi/host; built-in RTC plus NTP on ESP32-C3/S3; LoRa later) | Implementation plan §2.2 |
+| Wall clock | Assumed synchronized in v1. Pi/host: always valid (OS-managed NTP). ESP32-C3/S3 (built-in RTC without battery, plus NTP; LoRa later): not ready while earlier than the build date of the running firmware, valid from then on | Implementation plan §2.2; ESP32 common §6 |
 | MQTT maximum packet size | 4096 bytes; maximum compact inventory 3,479 bytes (about 3,645 as a packet) | Broker §5; Validator §3.3 |
 | ESP32 flash use | Configuration only; all runtime state and logs in RAM | ESP32 common §7 |
 | Diagnostic topic | `hoa/gate/<area>/log/<node_id>`; non-retained JSON, own topic only | Logger §5 |
@@ -241,9 +241,20 @@ These values are collected from the current behavior/wire requirements for imple
 | Configuration activation | Atomic save, then reboot; runtime state is not preserved |
 | Setup/recovery mode | No operational event/command processing or OTA; RF LOW |
 | Normal OTA | Password-protected; don't start during active RF; no resuming commands on reset |
-| Time | Synchronized NTP in v1; time-dependent operation inhibited without valid clock |
+| Time | Synchronized NTP in v1, repeated every hour; time-dependent operation inhibited while the clock is earlier than 00:00 UTC of the firmware's build day |
+| Station IP assignment | DHCP; DHCP host name `opengate-<device ID>` |
+| Wi-Fi connection attempt / scan limit | 15 s each; 2 s for an old connection to end |
+| Wi-Fi backoff between rounds | 1 s doubling to 30 s; with the recovery AP on, 30 s to 60 s, and postponed while someone used the recovery page in the last 2 min |
+| Wi-Fi driver re-initialization | After every failed round without the recovery AP; after every fifth with it |
+| Main-loop watchdog | 10 s, then restart |
+| HTTP limits | Request body 8192 bytes; 3 s without data or 5 s in total for a body; 5 connections |
+| Web login | 4 sessions, each ending after 30 min without use; after 5 wrong passwords in a row, 30 s pause |
+| Stored configuration size | 5500 bytes as compact JSON; two copies with checksum, written alternately |
+| OTA transport | ArduinoOTA protocol (espota), port 3232, firmware image only; at most 10 min per update |
+| OTA trial | 30 s of main loop before a new firmware is confirmed; the previous one returns otherwise |
+| Flash partition table | `min_spiffs.csv`: two application slots of 1,966,080 bytes |
 
-Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6.
+Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4 and are not yet confirmed on hardware.
 
 ### 6.3. Keypad fixed input and feedback parameters
 
@@ -322,10 +333,8 @@ The following are implementation/deployment decisions or intentionally deferred 
 
 | Item | Applies to | Current status |
 | --- | --- | --- |
-| Station IP assignment policy (DHCP/static), exact Wi-Fi association/scan timeouts, retry/backoff schedule | ESP32 common | Nonblocking recovery required; no numeric defaults beyond the 120 s recovery threshold and the roaming values in §6.2. |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
-| NTP resynchronization interval, time-service implementation | Both platforms | Clocks assumed synchronized (§6.1); interval not specified. LoRa/extended offline clock policy deferred. |
-| Watchdog timeout, HTTP body-size/time limits and OTA transport/port | ESP32 common | Requirements define safety/authentication; exact implementation bounds/port not specified. |
+| Time-service settings on the Pi; LoRa and offline clock policy | Pi 5; ESP32 later | Managed by the operating system on the Pi. LoRa/extended offline clock policy deferred. ESP32 interval: §6.2. |
 | Board profile, GPIO defaults, maximum allowed RF schedule/durations/repeats and storage capacity ceiling | ESP32-C3 boards | Verify actual hardware; installer supplies GPIOs; tested RF/resource limits required. |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | OpenGate Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet (broker service settings are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |

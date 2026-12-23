@@ -6,13 +6,15 @@ HOA gate control system
 - [Stub Logger and diagnostic topics](docs/REQ-ARCHIVE-NODE.md) — configurable MQTT subscriptions, JSON Lines and site tagging
 - [MQTT broker](docs/REQ-MQTT-BROKER.md) — Mosquitto system service, shared login, persistence, packet size and TLS choice
 - [ESP32 common requirements](docs/REQ-ESP32-COMMON.md) — local provisioning and web interface
+- [Bench checklist for the ESP32 platform](docs/M4-BENCH-CHECKLIST.md) — what to verify on a real ESP32-C3 Super Mini
 - [Configuration parameters and defaults](docs/REQ-NODE-CONFIGURATION.md) — complete common, ESP32, Pi 5, per-node and broker settings; required installation values and fixed operating constants
 
 ## Status
 
 Milestones **M0 (contract and build foundation)**, **M1 (local broker and
-service/configuration foundation)**, **M2 (credential data plane on the Pi)**
-and **M3 (authorization and physical-node logic, simulated on the host)** of the
+service/configuration foundation)**, **M2 (credential data plane on the Pi)**,
+**M3 (authorization and physical-node logic, simulated on the host)** and the
+software of **M4 (common ESP32 platform and provisioning)** of the
 [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
 
 * the build, the shared libraries and the shared test fixtures (M0);
@@ -32,14 +34,19 @@ and **M3 (authorization and physical-node logic, simulated on the host)** of the
 * the path from a key press to an RF sequence (M3): the Validator's decisions,
   feedback, open commands and audit records, and the complete keypad and
   actuator logic as portable code, tested together through a real broker; see
-  [Gate path](#gate-path).
+  [Gate path](#gate-path);
+* the ESP32 platform (M4): a new board is set up from a phone, joins Wi-Fi and
+  MQTT, serves its web interface, keeps time and takes firmware updates; see
+  [ESP32 nodes](#esp32-nodes). **M4 is not finished:** it still has to pass the
+  [checks on a real board](docs/M4-BENCH-CHECKLIST.md).
 
 **No hardware operates a gate yet.** The Validator is a working service and
 publishes real open commands, but the keypad and actuator logic so far runs only
-in the tests, with simulated keys and simulated RF. The two firmware skeletons
-only print a version banner: they join no network, configure no GPIO and cannot
-transmit (M4 and M5). The only credentials anywhere are the two published
-synthetic test codes; do not use the stub Code Manager with a real gate.
+in the tests, with simulated keys and simulated RF. The two firmwares bring the
+board into the network and nothing more: they configure no GPIO, scan no keys
+and cannot transmit, and they always report themselves as not ready (M5 adds
+the hardware). The only credentials anywhere are the two published synthetic
+test codes; do not use the stub Code Manager with a real gate.
 
 ## Repository layout
 
@@ -49,7 +56,7 @@ cmake/                       shared CMake settings (C++17, warnings)
 libraries/
   opengate-core/             portable C++17 code, compiled by CMake and by PlatformIO
   opengate-posix/            native adapters for the Pi services and host tests
-  opengate-arduino/          shared ESP32 Arduino code
+  opengate-arduino/          shared ESP32 Arduino code: radio, flash, web server, updates
 projects/
   validator/ code-manager/ logger/     native services (CMake)
   keypad/ actuator/                    ESP32-C3 firmware (PlatformIO)
@@ -62,8 +69,8 @@ config/
 tests/
   unit/                      GoogleTest unit tests
   integration/               tests against an isolated Mosquitto broker
-  firmware/mqtt-adapter/     build-only ESP32-C3 link check of the MQTT adapter
-  support/                   test helpers (fakes, virtual keypad and actuator, test broker, TCP proxy)
+  support/                   test helpers (fakes, virtual keypad and actuator, simulated ESP32, test broker, TCP proxy)
+  tools/                     the ESP32 web interface on simulated hardware, to look at in a browser
   fixtures/                  canonical blocks and MQTT messages (see its README)
 scripts/                     repeatable build and check commands
 docs/                        requirements and implementation plan
@@ -158,19 +165,13 @@ In VS Code, open `projects/keypad` or `projects/actuator` as a PlatformIO
 project, or open `opengate.code-workspace` to see both next to the native
 sources.
 
-`scripts/check-firmware.sh` builds both projects and
-`tests/firmware/mqtt-adapter`, and checks: every C++ file compiled as C++17,
-espMqttClient built with `EMC_ALLOW_NOT_CONNECTED_PUBLISH=0`, the shared
-libraries compiled from `libraries/` rather than from a copy, every project
-recompiling a shared core source after it is edited, and no AsyncTCP code in
-any linked image.
-
-`tests/firmware/mqtt-adapter` is a build-only project, never flashed. It links
-the configuration model, the MQTT session logic and the espMqttClient
-transport into an ESP32-C3 image the way the keypad and actuator will in
-M4/M5, so the build proves that this code compiles and links for the target
-and shows what the image contains. The adapter's behavior is tested on the
-host against a real broker.
+`scripts/check-firmware.sh` builds both projects and checks: every C++ file
+compiled as C++17, espMqttClient built with
+`EMC_ALLOW_NOT_CONNECTED_PUBLISH=0`, the shared libraries compiled from
+`libraries/` rather than from a copy, both projects recompiling a shared core
+source after it is edited, no AsyncTCP, TLS, Matter or Bluetooth code in the
+linked images, and the platform's parts present in them, including the hook
+that keeps a new firmware on trial.
 
 **C++17 on the ESP32.** The Arduino-ESP32 framework passes its own
 `-std=gnu++2b` and `-std=gnu++2a` flags, and on this platform `build_unflags`
@@ -184,6 +185,98 @@ Uploading is always a deliberate, separate step, for one explicitly chosen
 board: `pio run -d projects/keypad -t upload --upload-port <port>`, then
 `pio device monitor -d projects/keypad` (115200 baud over the board's native
 USB). Check the board and port first. Nothing has been run on hardware yet.
+
+**Build date.** `projects/pio_build_date.py` writes the build day and the Git
+commit into each firmware. The commit is part of the version shown by the node
+(`0.1.0 (43fe8a5c1d)`, with `+` for local changes). The day is the limit of the
+node's clock: an ESP32 starts at 1970 after a power cut, and a time before the
+firmware was built cannot be right, so the node waits for NTP. Build on a
+computer with a correct clock.
+
+## ESP32 nodes
+
+What M4 implements, and where ([REQ-ESP32-COMMON](docs/REQ-ESP32-COMMON.md)):
+
+| Part | Code |
+| --- | --- |
+| The node as a whole: setup, operation, update, restart, serial commands | `opengate/esp32_node.h` |
+| Wi-Fi: ranking, connection attempts, roaming, setup and recovery access point | `opengate/wifi_networks.h`, `opengate/station_manager.h` |
+| Configuration in flash; the form behind the Configuration tab | `opengate/config_store.h`, `opengate/config_form.h` |
+| Web interface: login, API, page | `opengate/web_app.h`, `opengate/web_page.h` |
+| Clock that is not ready before the firmware's build date | `opengate/build_date_clock.h` |
+| The ESP32 behind it: radio, NVS, HTTP server, mDNS, NTP, update, watchdog | `opengate/arduino/*.h` |
+
+Everything except the last row is portable and runs in the host tests on a
+simulated ESP32. The firmwares contain the same code.
+
+### Setting up a board
+
+1. Flash the firmware over USB (above). A board without a configuration opens
+   the Wi-Fi network `OpenGate-<device ID>`, protected by the password
+   `12345678`. Everyone in range who knows that password can configure the
+   board, so do this in a controlled place.
+2. Join the network with a phone or computer and open `http://192.168.1.1/`.
+   The phone may complain that there is no Internet; stay connected. If the
+   computer is also in another 192.168.1.x network, disconnect it there first.
+3. In **Wi-Fi Scan**, choose the network; in **Configuration**, fill in the
+   rest. The administrator password for this page and the update password are
+   yours to choose, and both are needed. Save.
+4. The board restarts and joins the network. The page is now at
+   `http://<mdns_name>.local/`, with the administrator password. **Overview**
+   lists everything that still keeps the node from operating.
+
+A board that has no Wi-Fi for two minutes opens the setup network again,
+protected by the setup password from its configuration, keeps the
+configuration and goes on trying. It closes the network when Wi-Fi is back.
+
+On the serial console (USB, 115200 baud) type `help` for the commands:
+
+| Command | Effect |
+| --- | --- |
+| `status` | Version, Wi-Fi, and what keeps the node from operating |
+| `setup` | Setup network until the next restart, for example to change the Wi-Fi |
+| `reset-credentials` | Forgets the administrator password and sets the setup password back to `12345678`; keeps the rest. Asks for confirmation. The board stays in setup until a new administrator password is saved. |
+| `restart` | Restarts; also leaves setup |
+
+The configuration, with its passwords, is stored unencrypted in the board's
+flash. Whoever has the board can read them. The page and the updates are not
+encrypted either; they belong in the private network only
+([REQ-MQTT-BROKER](docs/REQ-MQTT-BROKER.md) §6).
+
+### Update over the network
+
+A node in normal operation accepts a firmware from Arduino's `espota.py`, which
+PlatformIO installs with the framework. The address is on the Overview and in
+`status`. For the keypad, from the repository root:
+
+```sh
+pio run -d projects/keypad
+read -rs OTA_PASSWORD   # type the node's update password, then Enter
+python3 ~/.platformio/packages/framework-arduinoespressif32/tools/espota.py \
+  --ip <address> --port 3232 --auth "$OTA_PASSWORD" --progress \
+  --file projects/keypad/.pio/build/esp32c3_supermini/firmware.bin
+```
+
+The computer must accept an incoming TCP connection from the node, which may
+need a firewall permission. The node stops operating while it installs, then
+restarts with its configuration. The new firmware is on trial for 30 seconds:
+if it crashes or loses power before that, or cannot use the stored
+configuration, for example because it is the actuator's firmware on a keypad,
+the previous one starts again.
+
+### Web interface preview
+
+The page can be tried without a board. This runs the node's real logic, web API
+and page on simulated hardware, on 127.0.0.1 only:
+
+```sh
+cmake --build build/host --target opengate-ui-preview
+build/host/tests/opengate-ui-preview                                  # a new board
+build/host/tests/opengate-ui-preview --configured --role actuator     # a configured one
+```
+
+Then open `http://127.0.0.1:8080/`. The program prints the passwords of its
+simulated networks and administrator, and forgets everything when it ends.
 
 ## Test fixtures
 
@@ -308,13 +401,13 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** The keypad and actuator skeletons are about 263 KB each, 20 % of the
-default 1,310 KB application slot, with about 13 KB of RAM. The MQTT adapter
-link-check image, which adds the configuration model, JSON and the MQTT client
-with the TCP/IP stack, is about 504 KB (38 % of that slot) and 20 KB of RAM. It
-does not start Wi-Fi, so the real firmwares will be larger.
+**Size.** Each firmware takes about 1,280 KB of flash and 41 KB of static RAM. The
+flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+an update can be written while the old firmware runs. The default table's slots
+of 1,310 KB would be nearly full, and an update over the network cannot change
+the table, so this is settled before the first board is flashed.
 
-**Matter and Bluetooth.** As first built, that image was 1,091 KB. Compiled as
+**Matter and Bluetooth.** An early image with only the MQTT client was 1,091 KB. Compiled as
 C++17, our code expects `std::string` functions from libstdc++, but the linker
 found copies in the SDK's precompiled Matter library first and pulled in Matter,
 Bluetooth and mDNS with them. `projects/pio_libstdcxx_first.py` links libstdc++
@@ -323,26 +416,25 @@ or the Bluetooth stack reappear.
 
 ### What has been verified
 
-Results of 2026-12-22. "CI" is the GitHub Actions workflow in
+Results of 2026-12-23. "CI" is the GitHub Actions workflow in
 `.github/workflows/ci.yml`, which repeats these checks on every pull request
 and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 279 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 357 of 357 pass |
+| All CTest entries: 354 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 432 of 432 pass |
 | All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
-| Gate path integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
+| MQTT client unit tests and gate path integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
-| All CTest entries | CI, Linux x86-64: GCC 15.2.0, CMake 4.5.1, Mosquitto 2.0.22 | 357 of 357 pass |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 357 of 357 pass |
-| All CTest entries except the espMqttClient host tests (Linux only) | CI, macOS on Apple silicon: Apple clang 21.0.0, Mosquitto 2.1.4 | 345 of 345 pass (1 of them skips itself) |
-| Firmware: keypad, actuator and the MQTT adapter link check compile and link for the ESP32-C3, C++17 in effect for all 81 C++ files of each; no AsyncTCP, Matter or Bluetooth stack in any image; adapter present in the link-check image | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| ESP32 web interface in a browser, from first setup to a changed configuration, phone and desktop size | `opengate-ui-preview` (simulated hardware) with Chromium; a one-time scripted check, not part of the repository | Works |
+| ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check, not part of the repository | Works |
+| All CTest entries | CI, Linux x86-64, Linux arm64 as on the Pi 5, and macOS on Apple silicon | See the run on the pull request |
+| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for every C++ file; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | See the run on the pull request |
 
-A Raspberry Pi 5 itself has not been used yet; the arm64 run is on a hosted
-Linux machine.
+The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.
 
-Not verified yet: anything on real hardware (board definition, USB serial,
-flash settings, GPIO availability, the MQTT adapter's behavior on the ESP32-C3
-under Wi-Fi loss and its memory use), installation on a Raspberry Pi 5 (broker
-service, systemd units), and any Wi-Fi or RF behavior.
+Not verified yet: anything on a real ESP32-C3 (board definition, USB serial,
+flash settings, every Wi-Fi function, mDNS, NTP, the MQTT adapter under Wi-Fi
+loss, memory use over days; see the
+[bench checklist](docs/M4-BENCH-CHECKLIST.md)), GPIO and RF behavior.
