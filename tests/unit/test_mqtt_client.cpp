@@ -3,6 +3,7 @@
 // exercised against a real broker with both real transports in
 // tests/integration.
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -575,9 +576,18 @@ TEST(MqttClient, ConcurrentDeliveriesAndStateChangesKeepGenerationsApart) {
     }
   });
 
+  // At least 20,000 turns, and on a busy machine as many more as it takes for
+  // the two threads to have really met: messages delivered, connections lost.
   std::uint32_t received = 0;
   std::uint32_t last_losses = 0;
-  for (int turn = 0; turn < 20000; ++turn) {
+  const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  for (int turn = 0; turn < 20000 || received == 0 || last_losses <= 10; ++turn) {
+    if (turn >= 20000) {
+      std::this_thread::yield();
+      if (std::chrono::steady_clock::now() > give_up) {
+        break;  // the checks after the loop report what is missing
+      }
+    }
     f.clock.now += 10;
     f.client.poll();
     const MqttStatus before = f.client.status();
