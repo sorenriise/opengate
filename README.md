@@ -436,8 +436,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** Each firmware takes about 1,279 KB of flash, 65 % of its slot, and 42 KB of
-static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** The keypad firmware takes 1,289 KB of flash, the actuator firmware
+1,305 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
@@ -451,26 +451,29 @@ or the Bluetooth stack reappear.
 
 ### What has been verified
 
-Results of 2026-12-23. "CI" is the GitHub Actions workflow in
+Results of 2026-12-24. "CI" is the GitHub Actions workflow in
 `.github/workflows/ci.yml`, which repeats these checks on every pull request
 and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 354 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 432 of 432 pass |
+| All CTest entries: 382 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 460 of 460 pass |
 | All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
-| MQTT client and ESP32 node unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
+| MQTT client, ESP32 node and key reader unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
 | ESP32 web interface in a browser, from first setup to a changed configuration, phone and desktop size | `opengate-ui-preview` (simulated hardware) with Chromium; a one-time scripted check, not part of the repository | Works |
-| ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check, not part of the repository | Works |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 432 of 432 pass |
+| ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check with the M4 code, not part of the repository | Works |
+| Pin drivers in the same emulator: key scans while the main loop is blocked for 3 s, an RF sequence that never ends, a crash | QEMU, which has no pins and no pulse peripheral, so no waveform; a one-time check, not part of the repository | A scan at least every 9 ms; fault after 430 ms; restarts |
+| Installation of the broker and the services as documented, invalid configuration, killed services and broker, persistence | CI, Linux arm64 under systemd (`scripts/test-pi-install.sh`); also in a container with a reboot and a sudden stop | All checks pass |
+| ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 460 of 460 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
-| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 106 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.
 
-Not verified yet: anything on a real ESP32-C3 (board definition, USB serial,
-flash settings, every Wi-Fi function, mDNS, NTP, the MQTT adapter under Wi-Fi
-loss, memory use over days; see the
-[bench checklist](docs/M4-BENCH-CHECKLIST.md)), GPIO and RF behavior.
+Not verified yet: everything in the [M5 bench guide](docs/M5-BENCH-GUIDE.md).
+That is the keypad and backlight wiring, scan and blink times on a real board,
+the level and timing of the transmit pin including start, reset and crash, the
+transmitter and its frequency, and the restart checks on a Raspberry Pi 5.

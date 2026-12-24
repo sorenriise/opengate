@@ -112,7 +112,7 @@ jobs:
         run: |
           [ -f install.log ] || exit 0
           passed="$(grep -c '^ok:' install.log || true)"
-          failed="$(grep '^FAIL' install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          failed="$(grep '^FAIL' install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
           echo "::notice title=Pi installation::$passed checks passed; failed: ${failed:-none}"
       - name: Show failure details
         if: failure()

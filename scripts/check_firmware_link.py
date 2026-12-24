@@ -152,10 +152,9 @@ def check(path):
         problems.append("the image must contain the pin driver of one role, not of %s"
                         % ("both" if keypad else "none"))
     elif keypad:
-        print("ok: %s: only the keypad's pin driver is linked (%d bytes)" % (path, keypad))
+        print("ok: %s: only the keypad's pin driver is linked" % path)
     else:
-        print("ok: %s: only the transmitter's pin driver is linked (%d bytes)"
-              % (path, transmitter))
+        print("ok: %s: only the transmitter's pin driver is linked" % path)
         if CRASH_HOOK.search(text):
             print("ok: %s: a crash drives the transmit pin LOW first" % path)
         else:
