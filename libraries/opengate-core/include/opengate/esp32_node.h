@@ -39,6 +39,7 @@ struct NodeServices {
   WallClock& wall_clock;  // not ready while earlier than the firmware's build date
   MonotonicClock& monotonic_clock;
   DiagnosticPublisher& diagnostics;
+  RandomSource& random;
 };
 
 // The keypad's or actuator's part of the firmware.

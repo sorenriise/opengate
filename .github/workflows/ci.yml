@@ -2,6 +2,8 @@
 #   host      CMake/CTest on Linux x86-64, Linux arm64 (as on the Pi 5) and macOS,
 #             including the integration tests against an isolated Mosquitto broker
 #             that the tests start themselves on 127.0.0.1 with a generated password
+#   pi        the documented installation of the broker and the services on
+#             Linux arm64 under systemd, with crashes and restarts
 #   firmware  the ESP32-C3 PlatformIO projects: C++17 flags, shared sources and
 #             the contents of the linked images
 # No hardware, site credentials or deployed broker are involved; nothing is
@@ -90,6 +92,35 @@ jobs:
           [ -z "$services" ] || echo "::error title=Service logs (${{ matrix.os }})::$services"
           exit 0
 
+  pi:
+    name: Pi services under systemd
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the packages the instructions name
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake libmosquitto-dev mosquitto mosquitto-clients
+      - name: Build
+        run: |
+          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          cmake --build build/release --parallel
+      - name: Install as documented, then crash and restart everything
+        run: sudo scripts/test-pi-install.sh --throwaway-machine 2>&1 | tee install.log
+      - name: Report result
+        if: always()
+        run: |
+          [ -f install.log ] || exit 0
+          passed="$(grep -c '^ok:' install.log || true)"
+          failed="$(grep '^FAIL' install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::notice title=Pi installation::$passed checks passed; failed: ${failed:-none}"
+      - name: Show failure details
+        if: failure()
+        run: |
+          for unit in mosquitto opengate-logger opengate-validator opengate-code-manager; do
+            sudo journalctl --no-pager -u "$unit" -n 40 || true
+          done
+
   firmware:
     name: ESP32-C3 firmware builds
     runs-on: ubuntu-latest
@@ -113,7 +144,7 @@ jobs:
           [ -f firmware.log ] || exit 0
           packages="$(grep -E '^(PLATFORM:| - (framework|toolchain|tool)-)|^\|-- (espMqttClient|AsyncTCP|json) @' firmware.log | sort -u | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware packages::$(pio --version)%0A$packages"
-          result="$(grep -E '^projects/[a-z-]+ +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|bytes of|is linked|on trial|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          result="$(grep -E '^projects/[a-z-]+ +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|bytes of|is linked|on trial|pin driver|transmit pin|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware checks::${result:-no result lines}"
       - name: Show failure details
         if: failure()

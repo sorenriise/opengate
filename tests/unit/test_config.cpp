@@ -454,7 +454,13 @@ TEST(Config, ActuatorRules) {
   const auto accept = [](const std::function<void(Json&)>& change) {
     expect_accepted(Role::Actuator, "actuator", change);
   };
-  reject("tx_gpio", [](Json& d) { d["tx_gpio"] = 19; });
+  // Only pins that nothing pulls HIGH while the chip starts.
+  for (const int gpio : {2, 6, 8, 9, 11, 18, 19, 20, 21}) {
+    reject("tx_gpio", [&](Json& d) { d["tx_gpio"] = gpio; });
+  }
+  for (const int gpio : {0, 1, 3, 4, 5, 7, 10}) {
+    accept([&](Json& d) { d["tx_gpio"] = gpio; });
+  }
   reject("rf_key", [](Json& d) { d["rf_key"] = 256; });
   reject("rf_key", [](Json& d) { d["rf_key"] = -1; });
   accept([](Json& d) { d["rf_key"] = 0; });

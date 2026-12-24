@@ -13,7 +13,9 @@ in the image.
 It also fails unless the common platform is in the image: the MQTT adapter, the
 web interface, network updates, and OpenGate's own version of the core's
 start-up hook that puts a new firmware on trial. The core has a weak default
-for that hook, so a mistake there would not show in the build.
+for that hook, so a mistake there would not show in the build. Each image must
+contain exactly one role's pin driver, and with the transmitter's also the hook
+that drives the transmit pin LOW at the start of a crash report.
 
 Usage:
     python3 scripts/check_firmware_link.py <firmware.map> [...]
@@ -62,6 +64,12 @@ REQUIRED = {
     "opengate-core web_page.cpp": re.compile(r"web_page\.cpp"),
     "opengate-arduino ota_updater.cpp": re.compile(r"ota_updater\.cpp"),
 }
+KEYPAD_DRIVER = re.compile(r"gpio_keypad\.cpp")
+TRANSMITTER_DRIVER = re.compile(r"rmt_pulses\.cpp")
+# The core's side of -Wl,--wrap=esp_panic_handler (projects/actuator/platformio.ini).
+CRASH_HOOK = re.compile(
+    r"^\s*\.text\.__wrap_esp_panic_handler\s+0x0*[1-9a-fA-F][0-9a-fA-F]*\s+0x[0-9a-fA-F]+\s",
+    re.MULTILINE)
 # Defined in libraries/opengate-arduino/src/esp32_firmware.cpp.
 TRIAL_HOOK = re.compile(
     r"^\s*\.text\.verifyRollbackLater\s+0x0*[1-9a-fA-F][0-9a-fA-F]*\s+0x[0-9a-fA-F]+\s+"
@@ -132,11 +140,27 @@ def check(path):
         else:
             problems.append("%s is not in the image" % name)
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        if TRIAL_HOOK.search(handle.read()):
-            print("ok: %s: a new firmware starts on trial (own hook is linked)" % path)
+        text = handle.read()
+    if TRIAL_HOOK.search(text):
+        print("ok: %s: a new firmware starts on trial (own hook is linked)" % path)
+    else:
+        problems.append("the core's default verifyRollbackLater() is linked: a new firmware "
+                        "would be confirmed before it runs")
+    keypad = total_for(totals, KEYPAD_DRIVER)
+    transmitter = total_for(totals, TRANSMITTER_DRIVER)
+    if bool(keypad) == bool(transmitter):
+        problems.append("the image must contain the pin driver of one role, not of %s"
+                        % ("both" if keypad else "none"))
+    elif keypad:
+        print("ok: %s: only the keypad's pin driver is linked (%d bytes)" % (path, keypad))
+    else:
+        print("ok: %s: only the transmitter's pin driver is linked (%d bytes)"
+              % (path, transmitter))
+        if CRASH_HOOK.search(text):
+            print("ok: %s: a crash drives the transmit pin LOW first" % path)
         else:
-            problems.append("the core's default verifyRollbackLater() is linked: a new firmware "
-                            "would be confirmed before it runs")
+            problems.append("the core's crash hook is not linked: the transmit pin would not go "
+                            "LOW at the start of a crash report")
     return problems
 
 

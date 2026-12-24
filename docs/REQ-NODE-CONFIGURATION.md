@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.9)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.10)
 
 ## 1. Scope
 
@@ -74,11 +74,11 @@ Every application node inherits §2.1 plus the platform-specific subset (§2.2 f
 
 ### 3.1. Keypad (ESP32-C3 Super Mini)
 
-Role: `keypad` (fixed). The sample GPIO assignments below form an illustrative distinct-pin layout on one board, not a verified wiring recommendation. Confirm against the actual board profile before use.
+Role: `keypad` (fixed). The sample GPIO assignments below use the eight pins of the board without a second use (board profile, §6.2). Confirm them against the actual wiring before use.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `row_gpios` | Array of 4 GPIO integers | Installer supplied | `[0,1,3,4]` | Physical row order, all available and distinct. |
+| `row_gpios` | Array of 4 GPIO integers | Installer supplied | `[0,1,3,4]` | Physical row order, all available (§6.2) and distinct. |
 | `column_gpios` | Array of 3 GPIO integers | Installer supplied | `[5,6,7]` | Physical column order, distinct from row pins. |
 | `backlight_gpio` | GPIO integer | Installer supplied | `10` | Distinct from all seven matrix pins. |
 | `backlight_active_high` | Boolean | Installer supplied | `true` | Explicitly select `true` for active HIGH or `false` for active LOW, matching verified wiring. |
@@ -91,7 +91,7 @@ Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input t
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `tx_gpio` | GPIO integer | Installer supplied | `3` (separate actuator board) | Available output, safely LOW when idle. |
+| `tx_gpio` | GPIO integer | Installer supplied | `3` (separate actuator board) | One of 0, 1, 3, 4, 5, 7, 10: LOW when idle and not pulled or driven HIGH while the chip starts (§6.2). |
 | `rf_key` | Secret unsigned 8-bit integer | Installer supplied | `165` (synthetic example only; UI may show `0xA5`) | 0–255; hex or decimal entry in UI, stored integer; never echo or include a working key in examples. |
 | `bit_order` | Enum string | `msb_first` | `"msb_first"` | `msb_first` or `lsb_first`. |
 | `repeat_count` | Positive integer | `5` | `5` | Total frame transmissions, not extra repeats. |
@@ -104,7 +104,7 @@ Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input t
 | `one_low_us` | Positive integer (µs) | `1800` | `1800` | Logical one LOW duration. |
 | `consumed_id_capacity` | Positive integer | `256` | `256` | Max unpruned consumed-ID entries kept in RAM; validate against available RAM and never silently evict unpruned IDs. |
 
-Use unsigned integer microseconds and checked arithmetic. Require equal total bit durations for zero and one, and reject schedules that exceed the board implementation's tested timing/resource limits. Document those limits before hardware commissioning; do not accept arbitrary unbounded repeats or transmit durations. Validate the entire configuration before enabling RF. Default bit slot: 4000 µs; total default schedule: 330000 µs (330 ms). These are derived values, not additional editable fields. The default waveform and physical verification requirements in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) apply. No manual transmit/test/open control in the configuration web UI.
+Use unsigned integer microseconds and checked arithmetic. Require equal total bit durations for zero and one, and reject schedules that exceed the board implementation's tested timing/resource limits. Document those limits before hardware commissioning; do not accept arbitrary unbounded repeats or transmit durations. The limits are at most 20 frames and at most 1,500,000 µs per sequence: with both, every valid sequence fits into the pulse memory of the ESP32-C3 and its timing does not depend on software. Validate the entire configuration before enabling RF. Default bit slot: 4000 µs; total default schedule: 330000 µs (330 ms). These are derived values, not additional editable fields. The default waveform and physical verification requirements in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) apply. No manual transmit/test/open control in the configuration web UI.
 
 ### 3.3. Keycode Validator (Raspberry Pi 5)
 
@@ -253,15 +253,18 @@ These values are collected from the current behavior/wire requirements for imple
 | OTA transport | ArduinoOTA protocol (espota), port 3232, firmware image only; at most 10 min per update |
 | OTA trial | 30 s of main loop before a new firmware is confirmed; the previous one returns otherwise |
 | Flash partition table | `min_spiffs.csv`: two application slots of 1,966,080 bytes |
+| Board profile: accepted GPIOs | 0–10, 20 and 21 (18 and 19 are USB). For `tx_gpio` only 0, 1, 3, 4, 5, 7 and 10: 2, 8 and 9 select how the chip starts, 6 has a pull-up at reset, 20 and 21 are the loader's serial port |
+| RF sequence limits | At most 20 frames, 1,500,000 µs in total, 1024 remembered command IDs |
+| RF supervision | Fault when a sequence ends more than 1 ms early or is not over 100 ms after its scheduled end |
 
-Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4 and are not yet confirmed on hardware.
+Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4; the project owner reported on 2026-12-23 that the M4 tests work on real hardware. The board profile and the RF values were chosen in M5 from the ESP32-C3 data sheet and driver source; they are not confirmed on hardware until the [M5 bench guide](M5-BENCH-GUIDE.md) is done.
 
 ### 6.3. Keypad fixed input and feedback parameters
 
 | Parameter | Specified v1 value |
 | --- | --- |
 | Matrix and layout | 4 rows × 3 columns; `123 / 456 / 789 / *0#` |
-| Maximum scan interval per key | 10 ms |
+| Maximum scan interval per key | 10 ms (the firmware scans every 8 ms) |
 | Debounce, press and release | 30 ms stable samples |
 | Valid code length | 4–6 ASCII digits, leading zeroes significant |
 | Manual/automatic submission | `#` after 4/5 digits; auto-submit upon sixth digit |
@@ -271,7 +274,7 @@ Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, back
 | Registered key pulse | 50 ms OFF, then steady ON |
 | Accepted pattern | 5 × (250 ms OFF + 250 ms ON), 2500 ms total |
 | Rejected pattern | 3 × (100 ms OFF + 100 ms ON), 600 ms total |
-| Backlight idle | Logical ON (physical polarity configured in §3.1) |
+| Backlight idle | Logical ON (physical polarity configured in §3.1); OFF while the keypad is out of service (setup, recovery, update) |
 | Pending submissions | At most one |
 | Post-auto-submit trailing `#` | Ignored while awaiting/displaying result; other keys trigger rejection rather than a second submission |
 
@@ -335,7 +338,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | --- | --- | --- |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
 | Time-service settings on the Pi; LoRa and offline clock policy | Pi 5; ESP32 later | Managed by the operating system on the Pi. LoRa/extended offline clock policy deferred. ESP32 interval: §6.2. |
-| Board profile, GPIO defaults, maximum allowed RF schedule/durations/repeats and storage capacity ceiling | ESP32-C3 boards | Verify actual hardware; installer supplies GPIOs; tested RF/resource limits required. |
+| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the installer supplies the GPIOs. To be confirmed with the [M5 bench guide](M5-BENCH-GUIDE.md). |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | OpenGate Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet (broker service settings are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |

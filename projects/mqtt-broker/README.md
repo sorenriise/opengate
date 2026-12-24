@@ -12,7 +12,9 @@ password.
 | `../../scripts/test-broker.sh` | Starts and stops an isolated broker for tests and development. |
 
 Verified with Mosquitto 2.0.18 (Ubuntu 24.04 package). Raspberry Pi OS ships a
-2.0.x package as well; installation on a Pi 5 has not been exercised yet (M6).
+2.0.x package as well. CI runs the steps below on Linux arm64 under systemd
+(`scripts/test-pi-install.sh`); `scripts/check-pi-services.sh` checks the result
+on a Pi.
 
 ## Install on the Pi
 

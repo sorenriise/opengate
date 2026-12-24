@@ -93,8 +93,35 @@ the identity in the directory and refuses to start (status 78) on a directory
 that belongs to another one. It never deletes or copies stored blocks; to
 discard them, stop the service and remove the directory yourself.
 
-These steps have been run on development machines and in the tests only, not
-yet on a Raspberry Pi 5.
+## Check the installation
+
+```sh
+sudo scripts/check-pi-services.sh                 # looks only
+sudo scripts/check-pi-services.sh --restart-test  # also kills and restarts everything
+```
+
+It checks that the broker and the services run and start at boot, that the
+files are private and valid, that the clock is synchronized, that the broker
+refuses a client without the login and that all services are online. The restart
+test interrupts the system for about a minute. Repeat the first command after a
+reboot and after a power cut. The steps for the Pi 5 are in the
+[bench guide](../docs/M5-BENCH-GUIDE.md) §3.
+
+CI runs the installation steps of this file and of the broker's README, and
+both checks, on a hosted Linux arm64 machine (`scripts/test-pi-install.sh`).
+
+## Update an installation
+
+Build and `sudo cmake --install build/release` again, copy the units again,
+then:
+
+```sh
+sudo install -m 644 config/systemd/opengate-*.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart opengate-logger opengate-validator opengate-code-manager
+```
+
+The configuration and the stored credential blocks stay.
 
 ## Start, stop, observe
 
@@ -108,7 +135,7 @@ The service starts whether or not the broker is up and keeps trying to
 connect. On `stop` (SIGTERM) it publishes its retained `offline` status,
 disconnects and exits with status 0. systemd restarts it two seconds after any
 other exit, except for an invalid configuration (status 78), which needs an
-administrator.
+administrator: correct the file, then `sudo systemctl restart` the service.
 
 The Logger appends one JSON object per line to `log_file`. It is the only
 writer; to rotate the file, stop the service, move the file and start it again.

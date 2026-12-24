@@ -18,6 +18,7 @@ FetchContent_MakeAvailable(nlohmann_json)
 
 add_library(opengate-core STATIC
   src/actuator_node.cpp
+  src/actuator_role.cpp
   src/backlight.cpp
   src/base64.cpp
   src/code_manager.cpp
@@ -33,12 +34,17 @@ add_library(opengate-core STATIC
   src/gate_messages.cpp
   src/hex.cpp
   src/json.cpp
+  src/key_reader.cpp
   src/keypad_matrix.cpp
   src/keypad_node.cpp
+  src/keypad_role.cpp
   src/log_record.cpp
   src/mqtt_client.cpp
+  src/random_id.cpp
   src/redact.cpp
+  src/rf_player.cpp
   src/rf_schedule.cpp
+  src/rf_symbols.cpp
   src/sha256.cpp
   src/station_manager.cpp
   src/text.cpp

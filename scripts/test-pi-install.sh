@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Install the broker and the three services as config/README.md and
+# projects/mqtt-broker/README.md describe, under a real systemd, and check that
+# they start, recover and keep their data (scripts/check-pi-services.sh).
+#
+# For a throwaway machine only, such as a CI runner or a container: it creates
+# accounts, writes /etc/mosquitto and /etc/opengate and removes nothing. It
+# refuses to run where /etc/opengate exists.
+#
+# Usage: sudo scripts/test-pi-install.sh --throwaway-machine [build directory]
+#
+# The build directory holds finished programs (cmake --build), by default
+# build/release. Needs the packages of the two READMEs, python3 and iproute2.
+set -euo pipefail
+
+if [ "${1:-}" != "--throwaway-machine" ] || [ "$(id -u)" -ne 0 ]; then
+  sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+fi
+if [ -e /etc/opengate ]; then
+  echo "/etc/opengate exists: this is not a throwaway machine" >&2
+  exit 2
+fi
+build="$(realpath "${2:-build/release}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# A documentation address (RFC 5737) in place of the Pi's LAN address.
+lan_address=192.0.2.10
+password="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+
+echo "== Broker (projects/mqtt-broker/README.md)"
+systemctl stop mosquitto
+cp /etc/mosquitto/mosquitto.conf /etc/mosquitto/mosquitto.conf.dist
+sed "s/192\.168\.50\.10/$lan_address/" projects/mqtt-broker/mosquitto.conf.example \
+  > /etc/mosquitto/mosquitto.conf
+mosquitto_passwd -b -c /etc/mosquitto/passwd opengate "$password"
+chown mosquitto:mosquitto /etc/mosquitto/passwd
+chmod 600 /etc/mosquitto/passwd
+install -D -m 644 config/systemd/mosquitto.service.d/opengate.conf \
+  /etc/systemd/system/mosquitto.service.d/opengate.conf
+systemctl daemon-reload
+
+# After a power cut the Pi can be up before its network has an address. The
+# broker cannot listen yet and must go on trying, also past systemd's usual limit
+# of 5 starts in 10 seconds.
+systemctl enable mosquitto
+systemctl start mosquitto || true
+sleep 15
+if systemctl is-active --quiet mosquitto; then
+  echo "FAIL: the broker runs without the LAN address; this test proves nothing" >&2
+  exit 1
+fi
+ip address add "$lan_address/32" dev lo
+for _ in $(seq 20); do
+  systemctl is-active --quiet mosquitto && break
+  sleep 0.5
+done
+sleep 1
+if ! systemctl is-active --quiet mosquitto; then
+  echo "FAIL: the broker gave up before the network was there" >&2
+  systemctl status --no-pager mosquitto >&2 || true
+  exit 1
+fi
+echo "ok:   the broker waited 15 s for the LAN address and started"
+
+echo "== Services (config/README.md)"
+cmake --install "$build" > /dev/null
+groupadd --system opengate
+install -d -m 755 /etc/opengate
+for name in logger validator code-manager; do
+  account="opengate-$name"
+  useradd --system --gid opengate --no-create-home --shell /usr/sbin/nologin "$account"
+  install -m 600 -o "$account" -g opengate "config/examples/$name.json" /etc/opengate/
+  install -m 644 "config/systemd/$account.service" /etc/systemd/system/
+done
+systemctl daemon-reload
+
+# An invalid configuration must stop the service, not restart it forever.
+sed -i 's/"schema_version": 1/"schema_version": 99/' /etc/opengate/logger.json
+systemctl start opengate-logger || true
+sleep 7
+state="$(systemctl show --property=ActiveState --property=ExecMainStatus --property=NRestarts \
+  opengate-logger | sort | tr '\n' ' ')"
+if [ "$state" != "ActiveState=failed ExecMainStatus=78 NRestarts=0 " ]; then
+  echo "FAIL: with an invalid configuration the Logger is: $state" >&2
+  journalctl --no-pager -u opengate-logger -n 30 >&2 || true
+  exit 1
+fi
+if ! journalctl --no-pager -u opengate-logger | grep schema_version > /dev/null; then
+  echo "FAIL: the journal does not name the wrong field" >&2
+  exit 1
+fi
+echo "ok:   an invalid configuration stops the Logger with status 78, and the journal says why"
+sed -i 's/"schema_version": 99/"schema_version": 1/' /etc/opengate/logger.json
+
+sed -i "s/REPLACE_MQTT_PASSWORD/$password/" /etc/opengate/*.json
+systemctl enable --now opengate-logger opengate-validator opengate-code-manager
+
+# A new installation needs a moment for the first credential blocks.
+sleep 5
+scripts/check-pi-services.sh --restart-test --no-time-check

@@ -15,9 +15,7 @@
 #include <vector>
 
 #include "fakes.h"
-#include "opengate/actuator_node.h"
 #include "opengate/esp32_node.h"
-#include "simulated_rf.h"
 
 namespace opengate::testing {
 
@@ -301,38 +299,6 @@ class FakeDevice final : public NodeDevice {
   int rejected = 0;
   int restarts = 0;
   std::vector<std::string> lines;
-};
-
-// The real actuator logic with a simulated transmitter as the node's role.
-class SimulatedActuatorRole final : public NodeRole {
- public:
-  explicit SimulatedActuatorRole(MonotonicClock& clock) : rf(clock) {}
-
-  Role role() const override { return Role::Actuator; }
-  std::vector<MqttSubscription> subscriptions(const NodeConfig& config) override {
-    return ActuatorNode::subscriptions(config.area);
-  }
-  void start(const NodeConfig& config, NodeServices services) override {
-    node = std::make_unique<ActuatorNode>(services.mqtt, services.wall_clock,
-                                          services.monotonic_clock, rf, services.diagnostics,
-                                          *config.actuator, config.area);
-  }
-  void poll() override {
-    ++polls;
-    node->poll();
-  }
-  bool idle() override { return rf.status() != RfStatus::Transmitting; }
-  void force_safe() override { rf.force_low(); }
-  Json overview() override {
-    Json out = Json::object();
-    out["transmissions"] = node ? node->counters().started : 0;
-    return out;
-  }
-  std::vector<std::string> problems() override { return {}; }
-
-  SimulatedRf rf;
-  std::unique_ptr<ActuatorNode> node;
-  int polls = 0;
 };
 
 }  // namespace opengate::testing
