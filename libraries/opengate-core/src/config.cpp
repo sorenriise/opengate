@@ -299,6 +299,18 @@ class Checker {
     }
   }
 
+  void tx_gpio(const std::string& field, int value, const ConfigLimits& limits) {
+    if (std::find(limits.tx_gpios.begin(), limits.tx_gpios.end(), value) !=
+        limits.tx_gpios.end()) {
+      return;
+    }
+    std::string allowed;
+    for (const int gpio : limits.tx_gpios) {
+      allowed += (allowed.empty() ? "" : ", ") + std::to_string(gpio);
+    }
+    fail(field, "must be a GPIO that stays LOW while the chip starts: one of " + allowed);
+  }
+
  private:
   std::vector<ConfigIssue>& issues_;
 };
@@ -408,7 +420,7 @@ bool checked_mul(std::uint64_t a, std::uint64_t b, std::uint64_t& out) {
 }
 
 void validate_actuator(const ActuatorConfig& actuator, const ConfigLimits& limits, Checker& check) {
-  check.gpio("tx_gpio", actuator.tx_gpio, limits);
+  check.tx_gpio("tx_gpio", actuator.tx_gpio, limits);
   const auto positive = [&](const char* field, std::uint32_t value) {
     if (value == 0) {
       check.fail(field, "must be a positive integer");

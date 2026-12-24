@@ -1,4 +1,4 @@
-# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.9)
+# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.10)
 
 ## 1\. Purpose & Architectural Role
 
@@ -13,7 +13,7 @@ Per the guiding architecture, this node is a **command consumer**:
 
 ## 2\. Hardware Interface
 
-* **310 MHz OOK RF Transmitter:** Connected to **1 dedicated GPIO** (DATA input of the transmitter module).  
+* **310 MHz OOK RF Transmitter:** Connected to **1 dedicated GPIO** (DATA input of the transmitter module). A pull-down resistor of 10 kΩ from DATA to GND is required: the pin is not driven from power-on until the firmware has read a valid configuration. Wiring and electrical checks: [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §§1–2.  
 * **Configuration & Persistence:**  
   * Configurable **8-bit key** (entered through the web UI, persisted in NVS, and treated as a secret).  
   * Configurable TX GPIO pin, repeat count (default `5`), inter-transmission gap (default `40000 µs`), preamble timings, bit order and bit timings. Use the shared configuration UI and field names in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §3.2 and [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §4. No live gate-open control in the web UI; invalid/uninitialized settings inhibit RF.  

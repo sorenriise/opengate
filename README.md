@@ -7,15 +7,17 @@ HOA gate control system
 - [MQTT broker](docs/REQ-MQTT-BROKER.md) — Mosquitto system service, shared login, persistence, packet size and TLS choice
 - [ESP32 common requirements](docs/REQ-ESP32-COMMON.md) — local provisioning and web interface
 - [Bench checklist for the ESP32 platform](docs/M4-BENCH-CHECKLIST.md) — what to verify on a real ESP32-C3 Super Mini
+- [Wiring and bench tests for keypad, transmitter and Pi](docs/M5-BENCH-GUIDE.md) — pins, circuits and hardware checks
 - [Configuration parameters and defaults](docs/REQ-NODE-CONFIGURATION.md) — complete common, ESP32, Pi 5, per-node and broker settings; required installation values and fixed operating constants
 
 ## Status
 
 Milestones **M0 (contract and build foundation)**, **M1 (local broker and
 service/configuration foundation)**, **M2 (credential data plane on the Pi)**,
-**M3 (authorization and physical-node logic, simulated on the host)** and the
-software of **M4 (common ESP32 platform and provisioning)** of the
-[implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
+**M3 (authorization and physical-node logic, simulated on the host)**, **M4
+(common ESP32 platform and provisioning)** and the software of **M5 (hardware
+integration)** of the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in
+place:
 
 * the build, the shared libraries and the shared test fixtures (M0);
 * the broker configuration with install instructions, and an isolated test
@@ -37,16 +39,19 @@ software of **M4 (common ESP32 platform and provisioning)** of the
   [Gate path](#gate-path);
 * the ESP32 platform (M4): a new board is set up from a phone, joins Wi-Fi and
   MQTT, serves its web interface, keeps time and takes firmware updates; see
-  [ESP32 nodes](#esp32-nodes). **M4 is not finished:** it still has to pass the
-  [checks on a real board](docs/M4-BENCH-CHECKLIST.md).
+  [ESP32 nodes](#esp32-nodes). The project owner reported on 2026-12-23 that
+  its [tests on a real board](docs/M4-BENCH-CHECKLIST.md) all work;
+* the hardware drivers (M5): the keypad firmware scans the keys and switches the
+  backlight, the actuator firmware plays the RF sequence on its transmit pin;
+  see [Keypad and transmitter hardware](#keypad-and-transmitter-hardware).
+  **M5 is not finished:** keypad, transmit pin and Pi still have to pass the
+  [bench tests](docs/M5-BENCH-GUIDE.md).
 
-**No hardware operates a gate yet.** The Validator is a working service and
-publishes real open commands, but the keypad and actuator logic so far runs only
-in the tests, with simulated keys and simulated RF. The two firmwares bring the
-board into the network and nothing more: they configure no GPIO, scan no keys
-and cannot transmit, and they always report themselves as not ready (M5 adds
-the hardware). The only credentials anywhere are the two published synthetic
-test codes; do not use the stub Code Manager with a real gate.
+**Bench only. Do not connect this to a gate.** The actuator firmware now
+transmits when it receives an open command, but neither its signal nor the
+keypad wiring has been measured on hardware. The only credentials anywhere are
+two synthetic test codes that are printed in this repository; do not use the
+stub Code Manager with a real gate.
 
 ## Repository layout
 
@@ -171,7 +176,8 @@ compiled as C++17, espMqttClient built with
 `libraries/` rather than from a copy, both projects recompiling a shared core
 source after it is edited, no AsyncTCP, TLS, Matter or Bluetooth code in the
 linked images, and the platform's parts present in them, including the hook
-that keeps a new firmware on trial.
+that keeps a new firmware on trial, exactly one role's pin driver in each image,
+and in the actuator's the hook that drives the transmit pin LOW in a crash.
 
 **C++17 on the ESP32.** The Arduino-ESP32 framework passes its own
 `-std=gnu++2b` and `-std=gnu++2a` flags, and on this platform `build_unflags`
@@ -184,7 +190,9 @@ check script reads the real compile commands to confirm it, and
 Uploading is always a deliberate, separate step, for one explicitly chosen
 board: `pio run -d projects/keypad -t upload --upload-port <port>`, then
 `pio device monitor -d projects/keypad` (115200 baud over the board's native
-USB). Check the board and port first. Nothing has been run on hardware yet.
+USB). Check the board and port first. The firmware drives the configured pins as
+soon as it starts: check them in the Configuration tab before updating a board
+or connecting hardware ([bench guide](docs/M5-BENCH-GUIDE.md)).
 
 **Build date.** `projects/pio_build_date.py` writes the build day and the Git
 commit into each firmware. The commit is part of the version shown by the node
@@ -207,7 +215,8 @@ What M4 implements, and where ([REQ-ESP32-COMMON](docs/REQ-ESP32-COMMON.md)):
 | The ESP32 behind it: radio, NVS, HTTP server, mDNS, NTP, update, watchdog | `opengate/arduino/*.h` |
 
 Everything except the last row is portable and runs in the host tests on a
-simulated ESP32. The firmwares contain the same code.
+simulated ESP32. The firmwares contain the same code; each adds its role, see
+[Keypad and transmitter hardware](#keypad-and-transmitter-hardware).
 
 ### Setting up a board
 
@@ -350,10 +359,9 @@ What M3 implements, and where
 | RF schedule (OOK frame timing) | `opengate/rf_schedule.h` |
 | Command guards, consumed IDs, RF supervision, state and results | `opengate/actuator_node.h`, `opengate/consumed_ids.h` |
 
-The hardware is behind three small interfaces: `KeypadPins` (rows and columns),
-the backlight level, and `RfTransmitter`. The tests implement them with
-simulated switches and a simulated transmitter; the firmware will implement them
-with GPIO and a timing peripheral in M5.
+The hardware is behind small interfaces, which the tests implement with
+simulated switches and a simulated transmitter and the firmware with its pin
+drivers (next section).
 
 **One request opens at most once.** The open command takes its ID and its
 five-second lifetime from the keypad event, so handling an event twice gives the
@@ -363,6 +371,33 @@ undelivered commands and stops a running RF sequence for good.
 
 **The code stays in the event.** Feedback, commands, audit records, diagnostics
 and service logs never contain a submitted code; the tests check this.
+
+## Keypad and transmitter hardware
+
+What M5 implements, and where. Wiring, pins and the tests on real hardware are
+in the [bench guide](docs/M5-BENCH-GUIDE.md).
+
+| Part | Code |
+| --- | --- |
+| Scanning and debouncing beside the main loop | `opengate/key_reader.h` |
+| The keypad as a node's role: keys, light, out of service | `opengate/keypad_role.h` |
+| RF schedule in the form the chip's pulse peripheral plays | `opengate/rf_symbols.h` |
+| Playing a sequence and supervising it | `opengate/rf_player.h` |
+| The actuator as a node's role | `opengate/actuator_role.h` |
+| Pins of the keypad: open-drain rows, pull-ups, backlight, 2 ms timer | `projects/keypad/src/gpio_keypad.cpp` |
+| Transmit pin and pulse peripheral (RMT) | `projects/actuator/src/rmt_pulses.cpp` |
+
+**Keys.** A timer with its own high-priority task reads every key each 8 ms, so
+a web request or a reconnect in the main loop loses no key. The Overview shows
+the longest time between two scans, and never which keys were pressed.
+
+**RF.** The complete sequence is in the chip's pulse memory before it starts.
+Software cannot stretch or repeat a pulse, and the sequence ends LOW by itself.
+Outside a sequence the pin is an ordinary output at LOW. A sequence with the
+wrong length, one that does not end, or a pin that is HIGH when it should be LOW
+puts the actuator into `fault` until it is restarted. Before the firmware has
+read a valid configuration nothing drives the pin, so a pull-down resistor at
+the transmitter is required.
 
 ## Versions
 
@@ -401,8 +436,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** Each firmware takes about 1,279 KB of flash, 65 % of its slot, and 42 KB of
-static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** The keypad firmware takes 1,289 KB of flash, the actuator firmware
+1,305 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
@@ -416,26 +451,29 @@ or the Bluetooth stack reappear.
 
 ### What has been verified
 
-Results of 2026-12-23. "CI" is the GitHub Actions workflow in
+Results of 2026-12-24. "CI" is the GitHub Actions workflow in
 `.github/workflows/ci.yml`, which repeats these checks on every pull request
 and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 354 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 432 of 432 pass |
+| All CTest entries: 382 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 460 of 460 pass |
 | All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
-| MQTT client and ESP32 node unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
+| MQTT client, ESP32 node and key reader unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
 | ESP32 web interface in a browser, from first setup to a changed configuration, phone and desktop size | `opengate-ui-preview` (simulated hardware) with Chromium; a one-time scripted check, not part of the repository | Works |
-| ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check, not part of the repository | Works |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 432 of 432 pass |
+| ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check with the M4 code, not part of the repository | Works |
+| Pin drivers in the same emulator: key scans while the main loop is blocked for 3 s, an RF sequence that never ends, a crash | QEMU, which has no pins and no pulse peripheral, so no waveform; a one-time check, not part of the repository | A scan at least every 9 ms; fault after 430 ms; restarts |
+| Installation of the broker and the services as documented, invalid configuration, killed services and broker, persistence | CI, Linux arm64 under systemd (`scripts/test-pi-install.sh`); also in a container with a reboot and a sudden stop | All checks pass |
+| ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 460 of 460 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
-| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 106 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
+| Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.
 
-Not verified yet: anything on a real ESP32-C3 (board definition, USB serial,
-flash settings, every Wi-Fi function, mDNS, NTP, the MQTT adapter under Wi-Fi
-loss, memory use over days; see the
-[bench checklist](docs/M4-BENCH-CHECKLIST.md)), GPIO and RF behavior.
+Not verified yet: everything in the [M5 bench guide](docs/M5-BENCH-GUIDE.md).
+That is the keypad and backlight wiring, scan and blink times on a real board,
+the level and timing of the transmit pin including start, reset and crash, the
+transmitter and its frequency, and the restart checks on a Raspberry Pi 5.

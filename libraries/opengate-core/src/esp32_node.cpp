@@ -99,8 +99,8 @@ void Esp32Node::start_configured(const NodeConfig& config) {
   details["firmware"] = identity_.firmware_version;
   details["device_id"] = identity_.device_id;
   diagnostics_->set_boot_record("Node started", std::move(details));
-  role_.start(config,
-              NodeServices{*mqtt_, clock_, platform_.monotonic_clock, *diagnostics_});
+  role_.start(config, NodeServices{*mqtt_, clock_, platform_.monotonic_clock, *diagnostics_,
+                                   platform_.random});
   started_ = true;
   wifi_.begin_station(config.esp32->wifi_candidates, ap_ssid(), ap_password(),
                       platform_.monotonic_clock.now_ms());

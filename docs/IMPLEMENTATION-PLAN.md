@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.9)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.10)
 
 ## 1. First implementation and future target
 
@@ -231,7 +231,7 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
   * **Update.** ArduinoOTA's protocol (`espota`), started only when the node agrees: station mode, role idle. The node closes its MQTT session and forces its outputs safe before the first byte is written, and restarts afterwards. The transfer is authenticated but not encrypted, like all v1 traffic on the private network.
   * **Trial start and rollback**, and the larger application slots, as in [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §5.
   * **Diagnostics.** `boot` (with reset reason and firmware version), `clock_ready` when the clock became ready after the start, `wifi_recovered` after a recovery access point, `update_failed`.
-* Hardware checks for the exit are listed step by step in [M4-BENCH-CHECKLIST.md](M4-BENCH-CHECKLIST.md).
+* Hardware checks for the exit are listed step by step in [M4-BENCH-CHECKLIST.md](M4-BENCH-CHECKLIST.md). On 2026-12-23 the project owner reported that they all work on real hardware.
 
 **Exit:** a blank ESP32 can be configured without modifying or rebuilding firmware; same UI is accessible after commissioning; valid configuration survives power cycling; invalid/recovery/OTA conditions do not cause unintended actuation. Report hardware results separately from native tests.
 
@@ -241,6 +241,17 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
 * Keypad: use non-blocking matrix driver and backlight adapter with the portable state machine. Measure scan/debounce and blink patterns, including during network reconnection and web scanning.
 * Actuator: use timing peripheral/driver with portable schedule, in-RAM consumed-ID store with the issued-before-boot guard (no flash writes), safe LOW during boot/reset/recovery, no retry/resume on crash or disconnect. Validate timing with logic analyzer or oscilloscope; default RF schedule is 330000 µs. Verify the actual transmitter frequency and receiver compatibility. Initial tests use an isolated bench with no live gate connected; no automatic gate actuation during firmware start/update.
 * Pi 5: install and start Mosquitto plus Validator, Manager and Logger systemd services using real installation config (synthetic codes in a test deployment only); verify persistence, time synchronization and automatic recovery after restart.
+
+* As implemented in M5: the roles are portable code in `opengate-core` (`keypad_role` with `key_reader`, `actuator_role` with `rf_player` and `rf_symbols`), tested on the host with the whole node and simulated pins. Each firmware project adds only its pin driver: `projects/keypad/src/gpio_keypad` and `projects/actuator/src/rmt_pulses`. Choices the requirements leave open:
+  * **Key scanning beside the main loop.** A 2 ms timer in its own high-priority task scans one row per step (every key each 8 ms) and debounces; the main loop fetches the key presses. Web requests, Wi-Fi scans and reconnects in the main loop cannot delay it. Rows are open-drain outputs, columns use the chip's pull-ups.
+  * **Keypad out of service.** In setup, recovery, during an update and before a restart the rows are released, keys have no effect (now or later) and the backlight is OFF. In operation it is steadily ON as specified, also without Wi-Fi or broker.
+  * **RF from the pulse peripheral (RMT).** The whole sequence is loaded into the chip's pulse memory before it starts, in 1 µs steps, so its timing does not depend on software, and it ends LOW by itself. The pin is connected to the peripheral only during a sequence and is a plain output at LOW otherwise.
+  * **RF supervision.** A sequence that ends more than 1 ms early, is not over 100 ms after its scheduled end, does not start, or leaves the pin HIGH is a hardware fault: pin LOW, `fault` until the next restart.
+  * **Restart and crash.** Before a planned restart the pin is LOW. A crash or watchdog reset drives it LOW before the crash report is printed. Nothing is resumed. While the chip starts, and on a board without a valid configuration, the pin is not driven; the external pull-down resistor on DATA keeps it LOW and is required ([M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2).
+  * **Limits.** `tx_gpio` only on pins that nothing pulls or drives HIGH while the chip starts; a sequence of at most 1.5 s, so that every valid configuration fits into the pulse memory ([REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §6.2).
+  * **Overview.** Counters for entries, keys, transmissions and faults, the longest time between key scans, the longest pause of the main loop, and the measured length of the last sequence. Never which keys were pressed.
+  * **Pi services.** `scripts/check-pi-services.sh` checks an installation and, on request, kills and restarts everything. CI runs the documented installation under systemd on Linux arm64 (`scripts/test-pi-install.sh`). This showed that a service with an invalid configuration was restarted forever; the units no longer check it in `ExecStartPre`, where systemd ignores the exit status that prevents a restart.
+* Wiring, electrical checks and the tests for the exit are in [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md). **They have not been done yet.**
 
 **Exit:** both PlatformIO firmware builds, documented electrical checks and hardware requirement tests pass on actual devices; Pi CMake-built services operate reliably on target. Unmeasured RF/electrical behaviors remain open, not claimed as verified.
 

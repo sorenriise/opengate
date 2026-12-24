@@ -52,7 +52,8 @@ const ConfigField kCommonFields[] = {
 // §3.1
 const ConfigField kKeypadFields[] = {
     {"row_gpios", "Keypad wiring", "Row GPIOs", FieldKind::GpioList, false, nullptr, "0, 1, 3, 4",
-     "Four numbers, top row first."},
+     "Four numbers, top row first. Best on 0, 1, 3, 4, 5, 6, 7 and 10: the others have a second "
+     "use while the device starts."},
     {"column_gpios", "Keypad wiring", "Column GPIOs", FieldKind::GpioList, false, nullptr,
      "5, 6, 7", "Three numbers, left column first."},
     {"backlight_gpio", "Keypad wiring", "Backlight GPIO", FieldKind::Gpio, false, nullptr, "10",
@@ -64,7 +65,8 @@ const ConfigField kKeypadFields[] = {
 // §3.2
 const ConfigField kActuatorFields[] = {
     {"tx_gpio", "Transmitter", "Transmit GPIO", FieldKind::Gpio, false, nullptr, "3",
-     "The data pin of the 310 MHz transmitter."},
+     "The data pin of the 310 MHz transmitter: 0, 1, 3, 4, 5, 7 or 10. The others can be HIGH "
+     "while the device starts."},
     {"rf_key", "Transmitter", "RF key", FieldKind::Byte, true, nullptr, "",
      "0-255, decimal or hexadecimal such as 0x1F."},
     {"bit_order", "Transmitter", "Bit order", FieldKind::BitOrder, false, "\"msb_first\"",

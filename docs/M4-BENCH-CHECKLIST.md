@@ -1,8 +1,10 @@
-# M4-BENCH-CHECKLIST.md — Common ESP32 platform on a real board (v1.0)
+# M4-BENCH-CHECKLIST.md — Common ESP32 platform on a real board (v1.1)
 
-These checks close the M4 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. Everything here needs radio or real flash, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, board and firmware version.
+These checks close the M4 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. Everything here needs radio or real flash, which the host tests cannot show.
 
-The M4 firmware drives no GPIO. Test the bare board: **no transmitter, no keypad and no gate wiring attached.**
+**Result:** on 2026-12-23 the project owner reported that the M4 tests all work on real hardware. The report has no measured values, so the result columns below are empty. Use the list again for another board or after a change to the platform.
+
+Test the bare board: **no transmitter, no keypad and no gate wiring attached.** The M4 firmware drove no GPIO; firmware from M5 on drives the configured pins. Wiring and tests with hardware are in the [M5 bench guide](M5-BENCH-GUIDE.md).
 
 ## You need
 
@@ -31,7 +33,7 @@ Use passwords made up for this test. Steps 1 to 14 use the keypad firmware; repe
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
-| 5 | From a computer in the same network open `http://<mdns_name>.local/`, then the address from `status`. Log in. | Same page, same three tabs. Overview: station mode, network, signal, broker connected, clock synchronized. The only remaining problem is that the firmware does not operate the hardware yet. Passwords are never shown. | |
+| 5 | From a computer in the same network open `http://<mdns_name>.local/`, then the address from `status`. Log in. | Same page, same three tabs. Overview: station mode, network, signal, broker connected, clock synchronized. No problem remains (with the M4 firmware one: it did not operate the hardware yet). Passwords are never shown. | |
 | 6 | Watch `mosquitto_sub`. | Status `online`; one `boot` record with version and reset reason; no password anywhere. | |
 | 7 | Unplug the board for ten seconds, plug it in, wait a minute. | Status `offline`, then `online`. The configuration is unchanged. The `boot` record says `power_on`. If the board reached the broker before NTP answered, `boot` has no `timestamp` and a `clock_ready` record follows. | |
 | 8 | Switch the access point off for one minute and on again. Stop the broker for a minute and start it again. | The board reconnects by itself both times, without a restart (uptime continues). Restart the browser page; the name `<mdns_name>.local` works again. | |
