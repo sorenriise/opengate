@@ -10,11 +10,13 @@ the image. V1 also uses no TLS, so it fails if a TLS socket, TLS session code,
 X.509 certificate processing, an HTTP(S) client or a secure MQTT transport is
 in the image.
 
-With --require-adapter it also fails unless the MQTT adapter itself is in the
-image, so the check cannot pass on an image that links no MQTT code at all.
+It also fails unless the common platform is in the image: the MQTT adapter, the
+web interface, network updates, and OpenGate's own version of the core's
+start-up hook that puts a new firmware on trial. The core has a weak default
+for that hook, so a mistake there would not show in the build.
 
 Usage:
-    python3 scripts/check_firmware_link.py [--require-adapter] <firmware.map> [...]
+    python3 scripts/check_firmware_link.py <firmware.map> [...]
 
 Development utility only; needs Python 3.8 or later (PlatformIO already does).
 """
@@ -53,11 +55,17 @@ FORBIDDEN = {
     "Secure MQTT transport (ESP-IDF mqtt, TLS transport)": re.compile(
         r"libmqtt\.a\(|transport_ssl|transport_ws|espMqttClientSecure"),
 }
-ADAPTER = {
+REQUIRED = {
     "opengate-arduino esp_mqtt_transport.cpp": re.compile(r"esp_mqtt_transport\.cpp"),
     "opengate-core mqtt_client.cpp": re.compile(r"mqtt_client\.cpp"),
     "espMqttClient MqttClient.cpp": re.compile(r"[/(]MqttClient\.cpp"),
+    "opengate-core web_page.cpp": re.compile(r"web_page\.cpp"),
+    "opengate-arduino ota_updater.cpp": re.compile(r"ota_updater\.cpp"),
 }
+# Defined in libraries/opengate-arduino/src/esp32_firmware.cpp.
+TRIAL_HOOK = re.compile(
+    r"^\s*\.text\.verifyRollbackLater\s+0x0*[1-9a-fA-F][0-9a-fA-F]*\s+0x[0-9a-fA-F]+\s+"
+    r"\S*esp32_firmware\.cpp", re.MULTILINE)
 
 
 def loaded_bytes(path):
@@ -108,7 +116,7 @@ def total_for(totals, pattern):
     return sum(size for obj, size in totals.items() if pattern.search(obj))
 
 
-def check(path, require_adapter):
+def check(path):
     totals = loaded_bytes(path)
     problems = []
     for name, pattern in FORBIDDEN.items():
@@ -117,25 +125,30 @@ def check(path, require_adapter):
             problems.append("%s: %d bytes are linked into the image" % (name, size))
         else:
             print("ok: %s: 0 bytes of %s in the image" % (path, name))
-    for name, pattern in ADAPTER.items():
+    for name, pattern in REQUIRED.items():
         size = total_for(totals, pattern)
         if size:
             print("ok: %s: %s is linked (%d bytes)" % (path, name, size))
-        elif require_adapter:
-            problems.append("%s is not in the image, so this check proves nothing" % name)
+        else:
+            problems.append("%s is not in the image" % name)
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        if TRIAL_HOOK.search(handle.read()):
+            print("ok: %s: a new firmware starts on trial (own hook is linked)" % path)
+        else:
+            problems.append("the core's default verifyRollbackLater() is linked: a new firmware "
+                            "would be confirmed before it runs")
     return problems
 
 
 def main(argv):
-    require_adapter = "--require-adapter" in argv
-    paths = [argument for argument in argv[1:] if argument != "--require-adapter"]
+    paths = argv[1:]
     if not paths:
         print(__doc__, file=sys.stderr)
         return 2
     failed = False
     for path in paths:
         try:
-            problems = check(path, require_adapter)
+            problems = check(path)
         except (OSError, ValueError) as error:
             problems = [str(error)]
         for problem in problems:

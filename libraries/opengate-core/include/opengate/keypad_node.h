@@ -45,7 +45,8 @@ class KeypadNode {
  public:
   // All references must outlive the node.
   KeypadNode(MqttClient& client, WallClock& wall_clock, MonotonicClock& monotonic_clock,
-             IdGenerator& ids, std::string_view area, std::string_view node_id);
+             IdGenerator& ids, DiagnosticPublisher& diagnostics, std::string_view area,
+             std::string_view node_id);
 
   // The area's feedback topic at QoS 1.
   static std::vector<MqttSubscription> subscriptions(std::string_view area);
@@ -82,7 +83,7 @@ class KeypadNode {
   std::string node_id_;
   std::string event_topic_;
   std::string feedback_topic_;
-  DiagnosticPublisher diagnostics_;
+  DiagnosticPublisher& diagnostics_;
   Backlight backlight_;
   KeypadCounters counters_;
 

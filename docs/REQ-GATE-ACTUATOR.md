@@ -1,4 +1,4 @@
-# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.8)
+# REQ-GATE-ACTUATOR.md — RF Gate Actuator Node Specification (v1.9)
 
 ## 1\. Purpose & Architectural Role
 
@@ -68,7 +68,7 @@ Timestamp values must be nonnegative safe integers (maximum 9007199254740991). A
 
 ### 4.3. Command acceptance and duplicate protection
 
-Use the synchronized wall clock for freshness and a monotonic clock for local RF timing. V1 assumes all node clocks are synchronized (NTP when Internet is available; LoRa time distribution later). Every node, including the ESP32-C3 and ESP32-S3 with their built-in RTC, treats its wall clock as always valid; no synchronization check is required before admitting commands, and `boot_utc` is fixed at boot. LoRa time and extended clock holdover/rollback recovery are deferred. The `clock_unavailable` handling below remains a defensive path, exercised with injected clocks, for a clock the platform explicitly reports as invalid. No additional fixed startup inhibition period is required in v1.
+Use the synchronized wall clock for freshness and a monotonic clock for local RF timing. V1 assumes all node clocks are synchronized (NTP when Internet is available; LoRa time distribution later). The actuator's wall clock is not ready while it reads earlier than the build date of the running firmware ([REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §6), which is normal for a few seconds after a power cut until NTP answers: commands are then refused as `clock_unavailable` and `actuator/state` is `not_ready`. No other synchronization check is made. `boot_utc` is fixed when the clock first becomes ready. LoRa time and extended clock holdover/rollback recovery are deferred. No additional fixed startup inhibition period is required in v1.
 
 Process commands serially with respect to local readiness and the consumed-ID store. Apply the steps in order; the first failing check determines the single rejection reason (e.g. a retained malformed delivery is `malformed`).
 

@@ -3,6 +3,7 @@
 // exercised against a real broker with both real transports in
 // tests/integration.
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -502,6 +503,52 @@ TEST(MqttClient, StopPublishesOfflineAndDoesNotReconnect) {
   EXPECT_EQ(f.client.publish("hoa/gate/main/x", "x", 1, false), PublishResult::NotConnected);
 }
 
+TEST(MqttClient, SuspendEndsTheSessionUntilResume) {
+  Fixture f;
+  f.bring_up();
+  f.transport.deliver("hoa/gate/main/a", "queued");
+  const std::uint32_t generation = f.client.status().generation;
+  f.client.suspend();
+  EXPECT_TRUE(f.client.suspended());
+  EXPECT_EQ(f.transport.publications.back().payload, "offline");
+  EXPECT_FALSE(f.client.status().connected);
+  EXPECT_EQ(f.client.status().losses, 1u);
+  MqttMessage message;
+  EXPECT_FALSE(f.client.receive(message));
+  f.client.suspend();
+  EXPECT_EQ(f.client.status().losses, 1u) << "once is enough";
+  f.clock.now += 100000;
+  f.client.poll();
+  EXPECT_EQ(f.transport.connects.size(), 1u);
+  EXPECT_EQ(f.client.publish("hoa/gate/main/x", "x", 1, false), PublishResult::NotConnected);
+
+  f.client.resume();
+  f.bring_up();
+  EXPECT_EQ(f.transport.connects.size(), 2u);
+  EXPECT_TRUE(f.client.status().subscriptions_active);
+  EXPECT_GT(f.client.status().generation, generation);
+  EXPECT_FALSE(f.client.receive(message)) << "nothing of the old session is left";
+  f.client.resume();
+  f.client.poll();
+  EXPECT_EQ(f.transport.connects.size(), 2u) << "resuming a running session changes nothing";
+
+  f.client.stop();
+  f.client.resume();
+  f.client.poll();
+  EXPECT_EQ(f.transport.connects.size(), 2u) << "stopped is final";
+}
+
+TEST(MqttClient, SuspendedBeforeTheFirstAttemptNeverConnects) {
+  Fixture f;
+  f.client.suspend();
+  f.client.poll();
+  EXPECT_TRUE(f.transport.connects.empty());
+  EXPECT_EQ(f.client.status().losses, 0u);
+  f.client.resume();
+  f.client.poll();
+  EXPECT_EQ(f.transport.connects.size(), 1u);
+}
+
 TEST(MqttClient, NoSubscriptionsAndNoStatusTopic) {
   ManagedMqttConfig config;
   config.brokers = {BrokerEndpoint{"10.0.0.1", 1883}};
@@ -575,9 +622,18 @@ TEST(MqttClient, ConcurrentDeliveriesAndStateChangesKeepGenerationsApart) {
     }
   });
 
+  // At least 20,000 turns, and on a busy machine as many more as it takes for
+  // the two threads to have really met: messages delivered, connections lost.
   std::uint32_t received = 0;
   std::uint32_t last_losses = 0;
-  for (int turn = 0; turn < 20000; ++turn) {
+  const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  for (int turn = 0; turn < 20000 || received == 0 || last_losses <= 10; ++turn) {
+    if (turn >= 20000) {
+      std::this_thread::yield();
+      if (std::chrono::steady_clock::now() > give_up) {
+        break;  // the checks after the loop report what is missing
+      }
+    }
     f.clock.now += 10;
     f.client.poll();
     const MqttStatus before = f.client.status();

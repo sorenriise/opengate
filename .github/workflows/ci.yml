@@ -3,7 +3,7 @@
 #             including the integration tests against an isolated Mosquitto broker
 #             that the tests start themselves on 127.0.0.1 with a generated password
 #   firmware  the ESP32-C3 PlatformIO projects: C++17 flags, shared sources and
-#             the contents of the linked images (no AsyncTCP)
+#             the contents of the linked images
 # No hardware, site credentials or deployed broker are involved; nothing is
 # uploaded to a device.
 name: CI
@@ -113,7 +113,7 @@ jobs:
           [ -f firmware.log ] || exit 0
           packages="$(grep -E '^(PLATFORM:| - (framework|toolchain|tool)-)|^\|-- (espMqttClient|AsyncTCP|json) @' firmware.log | sort -u | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware packages::$(pio --version)%0A$packages"
-          result="$(grep -E '^(projects|tests/firmware)/[a-z-]+ +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|bytes of|is linked|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          result="$(grep -E '^projects/[a-z-]+ +(RAM|Flash):|std=gnu\+\+17|recompiled the edited|bytes of|is linked|on trial|Firmware checks passed' firmware.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::notice title=Firmware checks::${result:-no result lines}"
       - name: Show failure details
         if: failure()

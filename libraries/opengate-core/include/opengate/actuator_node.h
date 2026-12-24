@@ -42,8 +42,8 @@ class ActuatorNode {
   // Forces the output LOW. `monotonic_clock` must count from the device's boot
   // (or, on a host, the program's start). All references must outlive the node.
   ActuatorNode(MqttClient& client, WallClock& wall_clock, MonotonicClock& monotonic_clock,
-               RfTransmitter& rf, const ActuatorConfig& config, std::string_view area,
-               std::string_view node_id);
+               RfTransmitter& rf, DiagnosticPublisher& diagnostics, const ActuatorConfig& config,
+               std::string_view area);
 
   // The area's open command topic at QoS 1.
   static std::vector<MqttSubscription> subscriptions(std::string_view area);
@@ -82,7 +82,7 @@ class ActuatorNode {
   std::string command_topic_;
   std::string result_topic_;
   std::string state_topic_;
-  DiagnosticPublisher diagnostics_;
+  DiagnosticPublisher& diagnostics_;
   ConsumedIds consumed_;
   ActuatorCounters counters_;
 

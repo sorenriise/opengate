@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 struct mosquitto;
@@ -58,7 +59,9 @@ class ProbeClient {
 
   std::uint16_t port_;
   struct mosquitto* client_ = nullptr;
-  bool loop_started_ = false;
+  // Ours, because libmosquitto does not join its own thread once that has ended
+  // by itself (see MosquittoTransport).
+  std::thread loop_;
   std::mutex mutex_;
   std::condition_variable changed_;
   std::optional<int> connack_;

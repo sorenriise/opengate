@@ -1,18 +1,25 @@
-// OpenGate RF gate actuator firmware (docs/REQ-GATE-ACTUATOR.md).
+// OpenGate actuator firmware (docs/REQ-GATE-ACTUATOR.md).
 //
-// M0 build skeleton: proves that this PlatformIO project compiles as C++17
-// against the shared opengate-core and opengate-arduino libraries. It joins no
-// network and accepts no commands. No GPIO is configured, so the RF transmit
-// pin is never driven and nothing can be transmitted.
-#include <Arduino.h>
+// M4: the common ESP32 platform (docs/REQ-ESP32-COMMON.md). The node can be
+// configured, joins Wi-Fi and MQTT, shows its web interface and takes updates.
+// It configures no GPIO and transmits nothing; that comes with M5.
+#include "opengate/arduino/esp32_firmware.h"
+#include "opengate/arduino/platform_only_role.h"
+#include "opengate/actuator_node.h"
 
-#include "opengate/arduino/build_info.h"
+namespace {
+
+opengate::arduino::PlatformOnlyRole role(
+    opengate::Role::Actuator,
+    [](const opengate::NodeConfig& config) { return opengate::ActuatorNode::subscriptions(config.area); });
+opengate::arduino::Esp32Firmware firmware(role);
+
+}  // namespace
 
 void setup() {
-  Serial.begin(115200);
-  opengate::arduino::print_build_info(Serial, "actuator");
+  firmware.begin();
 }
 
 void loop() {
-  delay(1000);
+  firmware.poll();
 }

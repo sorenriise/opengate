@@ -22,11 +22,14 @@ add_library(opengate-core STATIC
   src/base64.cpp
   src/code_manager.cpp
   src/config.cpp
+  src/config_form.cpp
+  src/config_store.cpp
   src/crc32.cpp
   src/credential.cpp
   src/credential_messages.cpp
   src/credential_table.cpp
   src/diagnostic.cpp
+  src/esp32_node.cpp
   src/gate_messages.cpp
   src/hex.cpp
   src/json.cpp
@@ -37,10 +40,14 @@ add_library(opengate-core STATIC
   src/redact.cpp
   src/rf_schedule.cpp
   src/sha256.cpp
+  src/station_manager.cpp
   src/text.cpp
   src/topics.cpp
   src/validator_credentials.cpp
   src/validator_decisions.cpp
+  src/web_app.cpp
+  src/web_page.cpp
+  src/wifi_networks.cpp
 )
 add_library(opengate::core ALIAS opengate-core)
 

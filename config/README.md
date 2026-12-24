@@ -11,7 +11,7 @@ git).
 | `examples/validator.json` | Keycode Validator, installed as `/etc/opengate/validator.json` |
 | `examples/code-manager.json` | Code Manager, `/etc/opengate/code-manager.json` |
 | `examples/logger.json` | Logger, `/etc/opengate/logger.json` |
-| `examples/keypad.json`, `examples/actuator.json` | The ESP32 nodes' settings as one JSON document. The firmware does not read files; these show the same model the device setup page will store (M4/M5). |
+| `examples/keypad.json`, `examples/actuator.json` | The ESP32 nodes' settings as one JSON document. The firmware does not read files; these show the document that the device's setup page stores. |
 | `systemd/opengate-*.service` | One systemd unit per Pi service |
 | `systemd/mosquitto.service.d/opengate.conf` | Broker restart drop-in, see [projects/mqtt-broker](../projects/mqtt-broker/README.md) |
 

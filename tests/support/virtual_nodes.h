@@ -45,7 +45,8 @@ struct VirtualNode {
               std::size_t queue_capacity)
       : mqtt(factory, test_options(area, node_id),
              with_queue(test_config(area, node_id, port, std::move(subscriptions)),
-                        queue_capacity)) {}
+                        queue_capacity)),
+        diagnostics(*mqtt.client, wall, clock, area, node_id) {}
 
   static ManagedMqttConfig with_queue(ManagedMqttConfig config, std::size_t capacity) {
     config.inbound_queue_capacity = capacity;
@@ -56,6 +57,7 @@ struct VirtualNode {
   OffsetWallClock wall;
   SkippableClock clock;
   MqttNode mqtt;
+  DiagnosticPublisher diagnostics;
 };
 
 struct VirtualKeypad : VirtualNode {
@@ -63,7 +65,7 @@ struct VirtualKeypad : VirtualNode {
                 std::uint16_t port)
       : VirtualNode(factory, area, node_id, port, KeypadNode::subscriptions(area), 16),
         scanner(matrix),
-        node(*mqtt.client, wall, clock, ids, area, node_id) {}
+        node(*mqtt.client, wall, clock, ids, diagnostics, area, node_id) {}
 
   // Closes one or more switches for 50 ms and releases them for 50 ms of scan
   // time, through the real scanner and debouncer.
@@ -110,8 +112,8 @@ struct VirtualActuator : VirtualNode {
                     queue_capacity),
         rf(clock) {
     clock.skip(uptime_ms);
-    node = std::make_unique<ActuatorNode>(*mqtt.client, wall, clock, rf, default_config(), area,
-                                          "actuator-main");
+    node = std::make_unique<ActuatorNode>(*mqtt.client, wall, clock, rf, diagnostics,
+                                          default_config(), area);
   }
 
   SimulatedRf rf;
