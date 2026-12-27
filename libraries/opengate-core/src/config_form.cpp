@@ -49,24 +49,24 @@ const ConfigField kCommonFields[] = {
      "default, 12345678."},
 };
 
-// §3.1
+// §3.1. The pins that are filled in are the site's wiring, not a rule.
 const ConfigField kKeypadFields[] = {
-    {"row_gpios", "Keypad wiring", "Row GPIOs", FieldKind::GpioList, false, nullptr, "0, 1, 3, 4",
-     "Four numbers, top row first. Best on 0, 1, 3, 4, 5, 6, 7 and 10: the others have a second "
-     "use while the device starts."},
+    {"row_gpios", "Keypad wiring", "Row GPIOs", FieldKind::GpioList, false, nullptr, "5, 6, 7, 9",
+     "Four numbers, top row first. They must match the wiring.", "[5, 6, 7, 9]"},
     {"column_gpios", "Keypad wiring", "Column GPIOs", FieldKind::GpioList, false, nullptr,
-     "5, 6, 7", "Three numbers, left column first."},
-    {"backlight_gpio", "Keypad wiring", "Backlight GPIO", FieldKind::Gpio, false, nullptr, "10",
-     ""},
+     "21, 20, 10", "Three numbers, left column first.", "[21, 20, 10]"},
+    {"backlight_gpio", "Keypad wiring", "Backlight GPIO", FieldKind::Gpio, false, nullptr, "8",
+     "On GPIO 8 the circuit must not pull the pin LOW, or loading firmware over USB can fail.",
+     "8"},
     {"backlight_active_high", "Keypad wiring", "Backlight is on when the pin is",
      FieldKind::Boolean, false, nullptr, "HIGH", "Must match the wiring."},
 };
 
 // §3.2
 const ConfigField kActuatorFields[] = {
-    {"tx_gpio", "Transmitter", "Transmit GPIO", FieldKind::Gpio, false, nullptr, "3",
+    {"tx_gpio", "Transmitter", "Transmit GPIO", FieldKind::Gpio, false, nullptr, "1",
      "The data pin of the 310 MHz transmitter: 0, 1, 3, 4, 5, 7 or 10. The others can be HIGH "
-     "while the device starts."},
+     "while the device starts.", "1"},
     {"rf_key", "Transmitter", "RF key", FieldKind::Byte, true, nullptr, "",
      "0-255, decimal or hexadecimal such as 0x1F."},
     {"bit_order", "Transmitter", "Bit order", FieldKind::BitOrder, false, "\"msb_first\"",
@@ -198,6 +198,9 @@ Json config_fields_to_json(Role role) {
     entry["secret"] = field.secret;
     if (field.default_json != nullptr && !field.secret) {
       entry["default"] = parse_json(field.default_json).value;
+    }
+    if (field.prefill_json != nullptr && !field.secret) {
+      entry["prefill"] = parse_json(field.prefill_json).value;
     }
     entry["required"] = field.default_json == nullptr && field.kind != FieldKind::ReadOnly;
     entry["sample"] = field.sample;

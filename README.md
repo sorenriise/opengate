@@ -443,8 +443,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** The keypad firmware takes 1,291 KB of flash, the actuator firmware
-1,307 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** The keypad firmware takes about 1,292 KB of flash, the actuator
+firmware 1,308 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
@@ -465,7 +465,7 @@ and reports tool versions and results as annotations on the run.
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 402 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 480 of 480 pass |
+| All CTest entries: 403 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 481 of 481 pass |
 | All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
 | MQTT client, ESP32 node and key reader unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
@@ -475,7 +475,7 @@ and reports tool versions and results as annotations on the run.
 | Storage and mDNS calls in the same emulator: blank, stored and erased configuration, storage that was not initialized, repeated registration of the name | QEMU; a one-time check, not part of the repository | As the node expects |
 | Installation of the broker and the services as documented, invalid configuration, killed services and broker, persistence | CI, Linux arm64 under systemd (`scripts/test-pi-install.sh`); also in a container with a reboot and a sudden stop | All checks pass |
 | ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 480 of 480 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 481 of 481 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
 | Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 

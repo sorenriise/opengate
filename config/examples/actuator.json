@@ -13,7 +13,7 @@
   "web_admin_password": "REPLACE_WEB_PASSWORD",
   "ota_password": "REPLACE_OTA_PASSWORD",
   "setup_ap_password": "12345678",
-  "tx_gpio": 3,
+  "tx_gpio": 1,
   "rf_key": 165,
   "bit_order": "msb_first",
   "repeat_count": 5,

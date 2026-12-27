@@ -427,20 +427,20 @@ TEST(Config, KeypadPins) {
   const auto reject = [](const std::string& field, const std::function<void(Json&)>& change) {
     expect_rejected(Role::Keypad, "keypad", field, change);
   };
-  reject("row_gpios", [](Json& d) { d["row_gpios"] = {0, 1, 3}; });
-  reject("column_gpios", [](Json& d) { d["column_gpios"] = {5, 6, 7, 8}; });
+  reject("row_gpios", [](Json& d) { d["row_gpios"] = {5, 6, 7}; });
+  reject("column_gpios", [](Json& d) { d["column_gpios"] = {21, 20, 10, 0}; });
   reject("row_gpios[1]", [](Json& d) { d["row_gpios"][1] = -1; });
   reject("row_gpios[1]", [](Json& d) { d["row_gpios"][1] = 12; });   // flash pin
   reject("backlight_gpio", [](Json& d) { d["backlight_gpio"] = 18; });  // USB pin
   reject("backlight_gpio", [](Json& d) { d["backlight_gpio"] = 99; });
   // All eight pins must differ.
-  reject("row_gpios[3]", [](Json& d) { d["row_gpios"][3] = 0; });
-  reject("column_gpios[0]", [](Json& d) { d["column_gpios"][0] = 4; });
-  reject("backlight_gpio", [](Json& d) { d["backlight_gpio"] = 7; });
+  reject("row_gpios[3]", [](Json& d) { d["row_gpios"][3] = 5; });
+  reject("column_gpios[0]", [](Json& d) { d["column_gpios"][0] = 9; });
+  reject("backlight_gpio", [](Json& d) { d["backlight_gpio"] = 10; });
 
   // The board's pin list is an input, not a constant.
   ConfigLimits limits;
-  limits.usable_gpios = {0, 1, 3, 4, 5, 6, 7};
+  limits.usable_gpios = {5, 6, 7, 9, 10, 20, 21};
   const ConfigParseResult result =
       parse_node_config(example("keypad"), Role::Keypad, Platform::Esp32, limits);
   EXPECT_FALSE(result.ok());

@@ -512,7 +512,7 @@ TEST(Esp32Node, TheNameIsNotRegisteredAgainDuringATransmission) {
 TEST(Esp32Node, TheOverviewShowsWhatTheTransmitterDid) {
   Fixture f;
   f.boot_configured();
-  EXPECT_EQ(f.role->rf.gpio, 3);
+  EXPECT_EQ(f.role->rf.gpio, 1);
   f.run_until_ready();
   f.login();
   Json operation = f.get("/api/overview")["operation"];

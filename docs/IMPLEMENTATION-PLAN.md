@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.11)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.12)
 
 ## 1. First implementation and future target
 
@@ -237,7 +237,7 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
 
 ### M5 — Hardware integration
 
-* Record actual board revisions, pin availability and wiring in board/profile documentation. Confirm safe idle levels, electrical compatibility and power supplies before driving attached hardware. Assign all eight keypad/backlight pins and one RF TX pin through the UI. The role-specific requirements govern GPIO use; do not guess production pins.
+* Record actual board revisions, pin availability and wiring in board/profile documentation. Confirm safe idle levels, electrical compatibility and power supplies before driving attached hardware. Assign all eight keypad/backlight pins and one RF TX pin through the UI. The role-specific requirements govern GPIO use. The setup form is pre-filled with the site's pins ([REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §3); the installer confirms or changes them.
 * Keypad: use non-blocking matrix driver and backlight adapter with the portable state machine. Measure scan/debounce and blink patterns, including during network reconnection and web scanning.
 * Actuator: use timing peripheral/driver with portable schedule, in-RAM consumed-ID store with the issued-before-boot guard (no flash writes), safe LOW during boot/reset/recovery, no retry/resume on crash or disconnect. Validate timing with logic analyzer or oscilloscope; default RF schedule is 330000 µs. Verify the actual transmitter frequency and receiver compatibility. Initial tests use an isolated bench with no live gate connected; no automatic gate actuation during firmware start/update.
 * Pi 5: install and start Mosquitto plus Validator, Manager and Logger systemd services using real installation config (synthetic codes in a test deployment only); verify persistence, time synchronization and automatic recovery after restart.

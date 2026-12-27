@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.11)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.12)
 
 ## 1. Scope
 
@@ -10,7 +10,7 @@ Configuration is administrative and local, not an MQTT credential-block update o
 
 This section and §3 enumerate the complete v1 operator-facing configuration schema identified in the current specifications. Every configuration field has a concrete sample value (including fields that require installer input), in addition to its type, actual default or entry policy, and validation requirements. §6 lists fixed operating values so they are not accidentally exposed as editable configuration. §7 lists settings whose exact values remain unspecified.
 
-**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO examples show format only; they are not a tested board pin map. No sample secret or working production RF key may be provisioned automatically.
+**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. **Pre-filled** means that the setup form of a device without a stored value already contains this value, and the installer can change it; it takes effect only when the form is saved, and a configuration without the field stays invalid. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO values are the site's planned wiring; they are not yet confirmed on hardware. No sample secret or working production RF key may be provisioned automatically.
 
 Use the following names in the logical schema (nested structures are allowed in the UI, but the file representation uses these names). Required values without defaults must be supplied by the installer. Reject wrong types, unknown keys, invalid lengths, duplicate candidate entries and unsupported schema versions; do not start operational processing with invalid configuration. Normalize no secrets; do not silently truncate strings. Field validation must not rely on successful external DNS, Wi-Fi or MQTT connectivity.
 
@@ -74,24 +74,24 @@ Every application node inherits §2.1 plus the platform-specific subset (§2.2 f
 
 ### 3.1. Keypad (ESP32-C3 Super Mini)
 
-Role: `keypad` (fixed). The sample GPIO assignments below use the eight pins of the board without a second use (board profile, §6.2). Confirm them against the actual wiring before use.
+Role: `keypad` (fixed). The GPIO assignments below are the site's wiring (decided 2026-12-27) and are pre-filled in the setup form. Confirm them against the actual wiring before saving. GPIO 8 and 9 also select how the chip starts, and 20 and 21 are the loader's serial port, so the wiring has to follow [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `row_gpios` | Array of 4 GPIO integers | Installer supplied | `[0,1,3,4]` | Physical row order, all available (§6.2) and distinct. |
-| `column_gpios` | Array of 3 GPIO integers | Installer supplied | `[5,6,7]` | Physical column order, distinct from row pins. |
-| `backlight_gpio` | GPIO integer | Installer supplied | `10` | Distinct from all seven matrix pins. |
+| `row_gpios` | Array of 4 GPIO integers | Installer supplied; pre-filled | `[5,6,7,9]` | Physical row order, all available (§6.2) and distinct. |
+| `column_gpios` | Array of 3 GPIO integers | Installer supplied; pre-filled | `[21,20,10]` | Physical column order, distinct from row pins. |
+| `backlight_gpio` | GPIO integer | Installer supplied; pre-filled | `8` | Distinct from all seven matrix pins. |
 | `backlight_active_high` | Boolean | Installer supplied | `true` | Explicitly select `true` for active HIGH or `false` for active LOW, matching verified wiring. |
 
 Interpret row/column indices using the fixed standard layout `123 / 456 / 789 / *0#`. State-machine timing, debounce and feedback semantics remain fixed v1 behavior (see §6.3 and [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md)); they are not arbitrary site settings.
 
 ### 3.2. Actuator (ESP32-C3 Super Mini)
 
-Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input types only; neither is a commissioned setting. RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
+Role: `actuator` (fixed). The TX GPIO is the site's wiring (decided 2026-12-27) and is pre-filled in the setup form; confirm it before saving. The sample RF key illustrates a valid input type only; it is not a commissioned setting. RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `tx_gpio` | GPIO integer | Installer supplied | `3` (separate actuator board) | One of 0, 1, 3, 4, 5, 7, 10: LOW when idle and not pulled or driven HIGH while the chip starts (§6.2). |
+| `tx_gpio` | GPIO integer | Installer supplied; pre-filled | `1` (separate actuator board) | One of 0, 1, 3, 4, 5, 7, 10: LOW when idle and not pulled or driven HIGH while the chip starts (§6.2). |
 | `rf_key` | Secret unsigned 8-bit integer | Installer supplied | `165` (synthetic example only; UI may show `0xA5`) | 0–255; hex or decimal entry in UI, stored integer; never echo or include a working key in examples. |
 | `bit_order` | Enum string | `msb_first` | `"msb_first"` | `msb_first` or `lsb_first`. |
 | `repeat_count` | Positive integer | `5` | `5` | Total frame transmissions, not extra repeats. |
@@ -342,7 +342,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | --- | --- | --- |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
 | Time-service settings on the Pi; LoRa and offline clock policy | Pi 5; ESP32 later | Managed by the operating system on the Pi. LoRa/extended offline clock policy deferred. ESP32 interval: §6.2. |
-| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the installer supplies the GPIOs. To be confirmed with the [M5 bench guide](M5-BENCH-GUIDE.md). |
+| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the setup form is pre-filled with the site's GPIOs. To be confirmed with the [M5 bench guide](M5-BENCH-GUIDE.md). |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | OpenGate Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet (broker service settings are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |

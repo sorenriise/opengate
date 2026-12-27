@@ -1,4 +1,4 @@
-# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.1)
+# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.2)
 
 These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, the boards and the firmware version.
 
@@ -9,7 +9,7 @@ These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-
 * Two ESP32-C3 Super Mini boards that passed the [M4 checklist](M4-BENCH-CHECKLIST.md), the Pi 5, and the test network with its broker.
 * The 3x4 keypad with its backlight, the 310 MHz OOK transmitter module, and the data sheets of both.
 * A multimeter. A logic analyzer or an oscilloscope for the transmit pin; a cheap 8-channel USB analyzer at 1 MHz or more is enough.
-* Resistors: 10 kΩ, and what the backlight needs. A small logic-level N-channel MOSFET or an NPN transistor for the backlight.
+* Resistors: 10 kΩ, and what the backlight needs. A small logic-level N-channel MOSFET for the backlight (one that switches fully at 3.3 V).
 * On the broker machine, a window with everything that is published, including the entered codes. Use it with the test codes only:
 
   ```sh
@@ -28,25 +28,27 @@ GPIO numbers as printed on the ESP32-C3 Super Mini. Sources: Espressif's ESP32-C
 | 7, 10 | As above, with a dip of about 5 ns at power-up | Yes | Yes |
 | 6 | Pull-up of about 45 kΩ | Yes | Refused |
 | 2 | Selects how the chip starts; must not be LOW | Avoid | Refused |
-| 8 | As 2; also the blue LED on the board | Avoid | Refused |
-| 9 | BOOT button; LOW starts the USB loader. Pull-up | Avoid | Refused |
-| 20, 21 | Serial port of the chip's loader; 21 is driven HIGH | Avoid | Refused |
+| 8 | Must be HIGH while firmware is loaded over USB. Also the blue LED on the board, lit while the pin is LOW | Backlight, with the circuit in section 2 | Refused |
+| 9 | BOOT button. LOW at power-on or reset starts the USB loader instead of the firmware. Pull-up | Row, with nothing else on the line | Refused |
+| 20, 21 | Serial port of the chip's loader; 21 is driven HIGH and sends start messages until the firmware runs | Column | Refused |
 
-"Refused": the Configuration tab does not accept the pin as Transmit GPIO, because it can be HIGH before the firmware runs. The keypad needs eight pins, exactly the eight without a second use. The samples in the Configuration tab are such a set: rows 0, 1, 3, 4, columns 5, 6, 7, backlight 10. They are a proposal; what counts is your wiring.
+"Refused": the Configuration tab does not accept the pin as Transmit GPIO, because it can be HIGH before the firmware runs.
 
-Write down your assignment:
+The setup form of a new board already contains the pins below. You can change them there. **A board that already has a configuration keeps its saved pins** and shows those: change them in its Configuration tab before you connect anything.
+
+Complete the table with your wires, and correct the pins if yours differ:
 
 | Function | GPIO | Wire colour / connector pin |
 | --- | --- | --- |
-| Row 1 (keys 1 2 3) | | |
-| Row 2 (keys 4 5 6) | | |
-| Row 3 (keys 7 8 9) | | |
-| Row 4 (keys * 0 #) | | |
-| Column 1 (keys 1 4 7 *) | | |
-| Column 2 (keys 2 5 8 0) | | |
-| Column 3 (keys 3 6 9 #) | | |
-| Backlight switch | | |
-| Transmitter DATA (second board) | | |
+| Row 1 (keys 1 2 3) | 5 | |
+| Row 2 (keys 4 5 6) | 6 | |
+| Row 3 (keys 7 8 9) | 7 | |
+| Row 4 (keys * 0 #) | 9 | |
+| Column 1 (keys 1 4 7 *) | 21 | |
+| Column 2 (keys 2 5 8 0) | 20 | |
+| Column 3 (keys 3 6 9 #) | 10 | |
+| Backlight switch | 8 | |
+| Transmitter DATA (second board) | 1 | |
 
 ## 2. Wiring
 
@@ -56,19 +58,27 @@ Write down your assignment:
 
 If the keypad has no diagram, find the lines with the multimeter on continuity: hold a key and look for the two lines that are connected. Keys in the same row share one line, keys in the same column share the other. No two lines may be connected while no key is pressed.
 
+Row 4 is on GPIO 9, the pin of the BOOT button. Connect nothing else to this line: no capacitor and no resistor to GND. If it is LOW at power-on or reset, the board waits for the USB loader and the keypad stays dead. The keys themselves cannot cause that, because they connect the row only to a column, and nothing pulls a column LOW then. Do not press the BOOT button in operation: it holds the whole row LOW.
+
 **Backlight.** A pin can deliver a few milliamperes, not the current of a backlight. Switch it with a transistor:
 
 ```text
 backlight supply + ──[series resistor as the keypad needs]── LED + ... LED − ── drain
-GPIO ──[100 Ω]── gate            gate ──[10 kΩ]── GND            source ── GND
+GPIO 8 ──[100 Ω]── gate         gate ──[10 kΩ]── 3.3 V          source ── GND
 ```
 
-With this circuit the light is on when the pin is HIGH; choose HIGH in the Configuration tab. The 10 kΩ keep it dark while the chip starts. Measure the current of the backlight once and compare it with the transistor's rating.
+With this circuit the light is on when the pin is HIGH; choose HIGH in the Configuration tab.
+
+* **On GPIO 8 the 10 kΩ go to 3.3 V, not to GND.** The chip accepts firmware over USB only if GPIO 8 is HIGH at that moment. The light is therefore on while the board starts, and until the firmware switches it. On another pin without a second use, connect the 10 kΩ to GND instead; the light then stays dark until the firmware runs.
+* Use a MOSFET on GPIO 8, not an NPN transistor: the base of an NPN transistor pulls the pin LOW.
+* If the keypad module has its own circuit for the light, check it: connect it to GPIO 8, hold RESET and measure GPIO 8 against GND. It must be at least 2.5 V.
+* The blue LED on the board is on the same pin and does the opposite: it is lit while the light is off.
+* Measure the current of the backlight once and compare it with the transistor's rating.
 
 **Transmitter.**
 
 ```text
-module DATA ── GPIO (Transmit GPIO)         module DATA ──[10 kΩ]── GND
+module DATA ── GPIO 1 (Transmit GPIO)       module DATA ──[10 kΩ]── GND
 module GND  ── GND of the board             module VCC  ── its own supply voltage
 ```
 
@@ -98,6 +108,7 @@ Update the installation as described in [config/README.md](../config/README.md):
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
 | 6 | With the keypad connected, install `projects/keypad` over USB or over the network. | The board restarts with its configuration, the backlight goes on, and the Overview says "Ready to operate". | |
+| 6a | With everything connected, install the firmware once over USB. Then hold `*`, `0` and `#` one after the other, each while you plug the board in. | The installation works without the BOOT button, so the light's circuit does not disturb GPIO 8. The board starts normally every time, so row 4 does not disturb GPIO 9. | |
 | 7 | Enter `1234#`, `5678#`, `9012#`, waiting for the light after each. | Three `keypad/event` messages with exactly these codes. That proves the row and column order for every digit. Each key gives one short blink. The light then blinks 3 times fast: rejected. | |
 | 8 | Enter `12*1882#`, then `118822`. | `*` clears: the first event has the code `1882`. The second is sent with the sixth digit, without `#`. | |
 | 9 | Hold `1` for five seconds, release it, then `882#`. | One digit for the long press: the code is `1882`. | |

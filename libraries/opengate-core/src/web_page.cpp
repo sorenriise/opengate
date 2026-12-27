@@ -435,7 +435,7 @@ const byte = (text) => /^0x[0-9a-f]{1,2}$/i.test(text) ? parseInt(text, 16) : wh
 // means an unchanged secret.
 function makeControl(field, value, saved) {
   const control = {};
-  if (value === undefined && field.default !== undefined) value = field.default;
+  if (value === undefined) value = field.default !== undefined ? field.default : field.prefill;
   const text = (convert, attributes) => {
     const input = el('input', Object.assign({ type: 'text', autocapitalize: 'off', spellcheck: false, autocomplete: 'off' }, attributes));
     input.value = value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value);

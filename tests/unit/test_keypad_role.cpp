@@ -69,8 +69,8 @@ TEST(KeypadRole, FromTheSwitchesToTheBrokerAndBackToTheLight) {
   Fixture f;
   f.boot_configured();
   ASSERT_TRUE(f.role->pins.configured);
-  EXPECT_EQ(f.role->pins.configured->row_gpios, (std::array<int, 4>{0, 1, 3, 4}));
-  EXPECT_EQ(f.role->pins.configured->backlight_gpio, 10);
+  EXPECT_EQ(f.role->pins.configured->row_gpios, (std::array<int, 4>{5, 6, 7, 9}));
+  EXPECT_EQ(f.role->pins.configured->backlight_gpio, 8);
   f.run_until_ready();
   f.run(200);
   EXPECT_TRUE(f.role->pins.light) << "steady when nothing happens";

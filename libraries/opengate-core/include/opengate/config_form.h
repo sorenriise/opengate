@@ -42,6 +42,9 @@ struct ConfigField {
   const char* default_json;
   const char* sample;   // help text; never applied, sent or stored by itself
   const char* help;
+  // JSON text the form starts with when nothing is stored. Unlike a default it
+  // counts only once the installer saves the form.
+  const char* prefill_json = nullptr;
 };
 
 const char* field_kind_name(FieldKind kind);

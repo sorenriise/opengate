@@ -6,6 +6,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 
 #include <gtest/gtest.h>
 
@@ -293,6 +294,36 @@ TEST(ConfigForm, DefaultsAndSecretsAgreeWithTheConfigurationModel) {
             << field.name;
       }
     }
+  }
+}
+
+TEST(ConfigForm, ANewDeviceStartsWithThePinsOfTheSite) {
+  for (const auto& [role, name, pins] :
+       {std::tuple(Role::Keypad, "keypad",
+                   Json{{"row_gpios", {5, 6, 7, 9}},
+                        {"column_gpios", {21, 20, 10}},
+                        {"backlight_gpio", 8}}),
+        std::tuple(Role::Actuator, "actuator", Json{{"tx_gpio", 1}})}) {
+    Json filled_in = Json::object();
+    for (const Json& field : config_fields_to_json(role)) {
+      if (const Json* value = json_member(field, "prefill")) {
+        filled_in[field["name"].get<std::string>()] = *value;
+        EXPECT_EQ(field["required"], Json(true)) << "it counts only once it is saved";
+        EXPECT_EQ(json_member(field, "default"), nullptr);
+      }
+    }
+    EXPECT_EQ(filled_in, pins);
+    // Saved as they are, they are accepted.
+    Json document = example(name);
+    document.update(filled_in);
+    EXPECT_TRUE(parse_node_config(document, role, Platform::Esp32).ok()) << name;
+    // Pins that somebody has saved are shown instead.
+    EXPECT_EQ(config_public_view(Json::object(), role)["values"].size(), 2u);
+    Json own = example(name);
+    own[role == Role::Keypad ? "backlight_gpio" : "tx_gpio"] = 4;
+    EXPECT_EQ(config_public_view(own, role)["values"]
+                                [role == Role::Keypad ? "backlight_gpio" : "tx_gpio"],
+              Json(4));
   }
 }
 
