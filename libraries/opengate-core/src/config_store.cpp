@@ -49,6 +49,8 @@ const char* stored_config_state_name(StoredConfig::State state) {
       return "invalid";
     case StoredConfig::State::Damaged:
       return "damaged";
+    case StoredConfig::State::Unreadable:
+      return "unreadable";
   }
   return "empty";
 }
@@ -88,12 +90,19 @@ const StoredConfig& ConfigStore::load() {
 
   bool found_any = false;
   for (std::size_t slot = 0; slot < kConfigSlots; ++slot) {
-    const std::optional<std::string> bytes = flash_.read(slot);
-    if (!bytes) {
+    const ConfigFlash::ReadResult read = flash_.read(slot);
+    if (read.status == ConfigFlash::ReadStatus::Failed) {
+      active_slot_.reset();
+      stored_text_.clear();
+      generation_ = 0;
+      current_.state = StoredConfig::State::Unreadable;
+      return current_;
+    }
+    if (read.status == ConfigFlash::ReadStatus::Empty) {
       continue;
     }
     found_any = true;
-    std::optional<ConfigRecord> record = decode_config_record(*bytes);
+    std::optional<ConfigRecord> record = decode_config_record(read.record);
     if (record && (!active_slot_ || record->generation > generation_)) {
       active_slot_ = slot;
       generation_ = record->generation;
@@ -145,6 +154,9 @@ ConfigStore::CommitResult ConfigStore::reset_credentials() {
 }
 
 ConfigStore::CommitResult ConfigStore::write_document(const Json& document) {
+  if (current_.state == StoredConfig::State::Unreadable) {
+    return CommitResult::WriteFailed;  // it could overwrite the only good record
+  }
   std::string text = to_compact_json(document);
   if (text.size() > kMaxStoredConfigBytes) {
     return CommitResult::TooLarge;
@@ -158,7 +170,9 @@ ConfigStore::CommitResult ConfigStore::write_document(const Json& document) {
   const std::string record = encode_config_record(generation_ + 1, text);
   ++writes_;
   flash_.erase(slot);  // an erase that failed shows below
-  if (!flash_.write(slot, record) || flash_.read(slot) != record) {
+  const bool written = flash_.write(slot, record);
+  const ConfigFlash::ReadResult stored = flash_.read(slot);
+  if (!written || stored.status != ConfigFlash::ReadStatus::Stored || stored.record != record) {
     flash_.erase(slot);  // never leave a half-trusted newer record behind
     return CommitResult::WriteFailed;
   }

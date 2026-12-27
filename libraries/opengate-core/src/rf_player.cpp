@@ -51,6 +51,8 @@ RfStatus RfPlayer::status() {
       last_sequence_us_ = finished_us;
       if (*finished_us + kRfTooShortUs < scheduled_us_) {
         fail("A transmission ended too early.");
+      } else if (*finished_us >= scheduled_us_ + kRfOverrunMs * 1000) {
+        fail("A transmission took too long.");  // seen only now: the main loop was busy
       } else if (hardware_.pin_is_high()) {
         fail("The transmit pin is HIGH after a transmission. Check the wiring.");
       }

@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -57,6 +58,7 @@ class SimulatedRadio final : public WifiRadio {
   }
 
   bool start_scan() override {
+    used();
     ++scans_started;
     if (refuse_scans || (target_ && !joined())) {
       return false;  // as the driver does while associating
@@ -80,11 +82,13 @@ class SimulatedRadio final : public WifiRadio {
     return out;
   }
   void cancel_scan() override {
+    used();
     ++scans_cancelled;
     scan_ = ScanState::None;
   }
 
   bool connect(const WifiTarget& target) override {
+    used();
     attempts.push_back(target);
     target_ = target;
     connect_ms_ = clock_.now;
@@ -101,6 +105,7 @@ class SimulatedRadio final : public WifiRadio {
     return true;
   }
   void disconnect() override {
+    used();
     target_.reset();
     current_.reset();
   }
@@ -142,7 +147,13 @@ class SimulatedRadio final : public WifiRadio {
     ++ap_starts;
     return true;
   }
-  void stop_ap() override { ap_on = false; }
+  void stop_ap() override {
+    ++ap_stops;
+    if (!refuse_ap_stop) {
+      ap_on = false;
+    }
+  }
+  bool ap_active() override { return ap_on; }
   void restart() override {
     ++restarts;
     ap_on = false;
@@ -158,15 +169,23 @@ class SimulatedRadio final : public WifiRadio {
   bool refuse_scans = false;
   bool hang_scans = false;
   bool refuse_ap = false;
+  bool refuse_ap_stop = false;  // only restart() switches it off then
   bool ap_on = false;
   std::string ap_ssid;
   std::string ap_password;
   int ap_starts = 0;
+  int ap_stops = 0;
   int restarts = 0;
   int scans_started = 0;
   int scans_cancelled = 0;
+  std::function<void()> on_use;  // before the driver is told to do something
 
  private:
+  void used() {
+    if (on_use) {
+      on_use();
+    }
+  }
   bool joined() { return link().has_ip; }
 
   FakeMonotonicClock& clock_;
@@ -181,9 +200,17 @@ class SimulatedRadio final : public WifiRadio {
 // Survives the node objects, like flash survives a restart.
 class MemoryConfigFlash final : public ConfigFlash {
  public:
-  std::optional<std::string> read(std::size_t slot) override {
+  ReadResult read(std::size_t slot) override {
+    ++reads;
+    if (failing_reads.at(slot) > 0) {
+      --failing_reads[slot];
+      return {ReadStatus::Failed, {}};
+    }
     const auto it = slots.find(slot);
-    return it == slots.end() ? std::nullopt : std::optional<std::string>(it->second);
+    if (it == slots.end()) {
+      return {ReadStatus::Empty, {}};
+    }
+    return {ReadStatus::Stored, it->second};
   }
   bool write(std::size_t slot, std::string_view record) override {
     ++writes;
@@ -211,6 +238,8 @@ class MemoryConfigFlash final : public ConfigFlash {
   std::optional<std::size_t> power_fails_after;  // bytes of the next write
   bool powered = true;
   bool fail_writes = false;
+  std::array<int, kConfigSlots> failing_reads{};  // how many more, per slot
+  int reads = 0;
   int writes = 0;
   int erases = 0;
 };
@@ -229,18 +258,37 @@ class CountingRandom final : public RandomSource {
 
 class FakeNetworkServices final : public NetworkServices {
  public:
-  void start(const NodeConfig& config) override {
+  void start_time_sync(const NodeConfig& config) override {
     ++starts;
     running = true;
-    mdns_name = config.esp32->mdns_name;
     ntp_servers = config.esp32->ntp_servers;
   }
-  void stop() override { running = false; }
+  bool announce(const NodeConfig& config) override {
+    ++announcements;
+    if (failing_announcements > 0) {
+      --failing_announcements;
+      return false;
+    }
+    mdns_name = config.esp32->mdns_name;
+    return true;
+  }
+  void stop() override {
+    if (on_stop) {
+      on_stop();
+    }
+    ++stops;
+    running = false;
+    mdns_name.clear();
+  }
   std::optional<std::uint64_t> last_time_sync_ms() override { return synced_ms; }
 
   int starts = 0;
+  int stops = 0;
+  int announcements = 0;
+  int failing_announcements = 0;  // how many more
   bool running = false;
-  std::string mdns_name;
+  std::string mdns_name;  // as registered; empty when it is not
+  std::function<void()> on_stop;
   std::vector<std::string> ntp_servers;
   std::optional<std::uint64_t> synced_ms;
 };
@@ -261,9 +309,17 @@ class FakeUpdater final : public FirmwareUpdater {
     }
   }
   State state() override { return current; }
-  void answer(bool allow) override {
+  bool answer(bool allow) override {
     answers.push_back(allow);
+    if (expires_before_answer) {
+      expires_before_answer = false;
+      current = State::Ready;  // as the update task does when it waited too long
+    }
+    if (current != State::Requested) {
+      return false;
+    }
     current = allow ? State::Installing : State::Ready;
+    return true;
   }
   void acknowledge_failure() override { current = enabled ? State::Ready : State::Off; }
 
@@ -271,6 +327,7 @@ class FakeUpdater final : public FirmwareUpdater {
   bool enabled = false;
   std::string password;
   std::vector<bool> answers;
+  bool expires_before_answer = false;
 };
 
 class FakeDevice final : public NodeDevice {

@@ -1,6 +1,7 @@
 #include "opengate/arduino/esp_wifi_radio.h"
 
 #include <WiFi.h>
+#include <esp_netif.h>
 #include <esp_wifi.h>
 
 #include <algorithm>
@@ -139,8 +140,11 @@ StationLink EspWifiRadio::link() {
   if (!out.associated) {
     return out;
   }
-  if (WiFi.STA.hasIP()) {
-    out.ip = WiFi.STA.localIP().toString().c_str();
+  // Between two DHCP leases the address can be 0.0.0.0 before the driver
+  // reports it as lost.
+  const IPAddress address = WiFi.STA.localIP();
+  if (WiFi.STA.hasIP() && address != IPAddress()) {
+    out.ip = address.toString().c_str();
     out.has_ip = true;
   }
   wifi_ap_record_t ap{};
@@ -163,7 +167,24 @@ bool EspWifiRadio::start_ap(const std::string& ssid, const std::string& password
 }
 
 void EspWifiRadio::stop_ap() {
-  WiFi.softAPdisconnect(/*wifioff=*/true);
+  // Not softAPdisconnect(): it first gives the access point an empty, open
+  // configuration, which would be on the air if switching it off then failed.
+  WiFi.enableAP(false);
+}
+
+bool EspWifiRadio::ap_active() {
+  wifi_mode_t mode = WIFI_MODE_NULL;
+  const esp_err_t error = esp_wifi_get_mode(&mode);
+  if (error == ESP_ERR_WIFI_NOT_INIT) {
+    return false;
+  }
+  if (error != ESP_OK || (mode & WIFI_MODE_AP) != 0) {
+    return true;
+  }
+  // The driver's event task takes the interface with 192.168.1.1 down a moment
+  // after the radio has stopped.
+  esp_netif_t* interface = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  return interface != nullptr && esp_netif_is_netif_up(interface);
 }
 
 void EspWifiRadio::restart() {

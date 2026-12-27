@@ -56,6 +56,9 @@ class FakeTransport final : public MqttTransport {
     return begin_connect_result;
   }
   void abandon() override {
+    if (on_abandon) {
+      on_abandon();
+    }
     ++abandons;
     // Like the real transports: whatever was pending is gone.
     pending_publications.clear();
@@ -96,6 +99,7 @@ class FakeTransport final : public MqttTransport {
   // Atomic: one test reads it from a second thread.
   std::atomic<std::uint32_t> current_attempt{0};
   std::uint16_t next_packet_id = 1;
+  std::function<void()> on_abandon;
   int abandons = 0;
   int loops = 0;
   bool begin_connect_result = true;

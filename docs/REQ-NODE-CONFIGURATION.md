@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.10)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.11)
 
 ## 1. Scope
 
@@ -246,6 +246,10 @@ These values are collected from the current behavior/wire requirements for imple
 | Wi-Fi connection attempt / scan limit | 15 s each; 2 s for an old connection to end |
 | Wi-Fi backoff between rounds | 1 s doubling to 30 s; with the recovery AP on, 30 s to 60 s, and postponed while someone used the recovery page in the last 2 min |
 | Wi-Fi driver re-initialization | After every failed round without the recovery AP; after every fifth with it |
+| Recovery AP shutdown | Online only when confirmed off; repeated after 1, 2 and 4 s, then a radio restart after another 8 s |
+| Address lost while associated | 15 s for DHCP, then a new connection round |
+| mDNS registration retry | Every 30 s while online and idle, until it succeeds |
+| Unreadable stored configuration | Out of service with the radio off; read again after 1 s, doubling to 30 s |
 | Main-loop watchdog | 10 s, then restart |
 | HTTP limits | Request body 8192 bytes; 3 s without data or 5 s in total for a body; 5 connections |
 | Web login | 4 sessions, each ending after 30 min without use; after 5 wrong passwords in a row, 30 s pause |
@@ -255,7 +259,7 @@ These values are collected from the current behavior/wire requirements for imple
 | Flash partition table | `min_spiffs.csv`: two application slots of 1,966,080 bytes |
 | Board profile: accepted GPIOs | 0–10, 20 and 21 (18 and 19 are USB). For `tx_gpio` only 0, 1, 3, 4, 5, 7 and 10: 2, 8 and 9 select how the chip starts, 6 has a pull-up at reset, 20 and 21 are the loader's serial port |
 | RF sequence limits | At most 20 frames, 1,500,000 µs in total, 1024 remembered command IDs |
-| RF supervision | Fault when a sequence ends more than 1 ms early or is not over 100 ms after its scheduled end |
+| RF supervision | Fault when a sequence ends more than 1 ms early, takes 100 ms longer than scheduled, or is not over by then |
 
 Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4; the project owner reported on 2026-12-23 that the M4 tests work on real hardware. The board profile and the RF values were chosen in M5 from the ESP32-C3 data sheet and driver source; they are not confirmed on hardware until the [M5 bench guide](M5-BENCH-GUIDE.md) is done.
 

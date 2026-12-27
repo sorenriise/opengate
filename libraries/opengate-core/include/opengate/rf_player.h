@@ -32,7 +32,8 @@ class RfPulseHardware {
   virtual bool pin_is_high() = 0;
 };
 
-// A sequence that is not over this long after its scheduled end is a fault.
+// A sequence that is not over this long after its scheduled end is a fault,
+// also when it has ended by the time someone looks.
 inline constexpr std::uint64_t kRfOverrunMs = 100;
 // So is one that ends earlier than scheduled by more than this.
 inline constexpr std::uint64_t kRfTooShortUs = 1000;

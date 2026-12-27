@@ -1,5 +1,6 @@
 #include "opengate/esp32_node.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "opengate/text.h"
@@ -19,7 +20,15 @@ constexpr std::uint64_t kUpdateLimitMs = 10 * 60 * 1000;
 // How long a firmware that came over the network has to keep the main loop
 // running before it stays for good.
 constexpr std::uint64_t kTrialMs = 30 * 1000;
+// Between two attempts to read the stored configuration.
+constexpr std::uint32_t kLoadRetryMinMs = 1000;
+constexpr std::uint32_t kLoadRetryMaxMs = 30 * 1000;
+// Between two attempts to register the mDNS name.
+constexpr std::uint64_t kAnnounceRetryMs = 30 * 1000;
 constexpr std::size_t kMaxConsoleLine = 64;
+
+constexpr char kConfigUnreadable[] =
+    "The stored configuration cannot be read. The device stays out of service and tries again.";
 
 // ESP32 roles receive only feedback and open commands (IMPLEMENTATION-PLAN §2).
 constexpr std::size_t kInboundPayloadLimit = 1024;
@@ -37,6 +46,8 @@ std::string setup_reason(StoredConfig::State state) {
       return "The stored configuration is not valid for this firmware.";
     case StoredConfig::State::Damaged:
       return "The stored configuration is damaged.";
+    case StoredConfig::State::Unreadable:
+      return kConfigUnreadable;  // never leads to setup
   }
   return "";
 }
@@ -61,12 +72,35 @@ Esp32Node::~Esp32Node() {
 
 void Esp32Node::begin() {
   role_.force_safe();
+  on_trial_ = platform_.device.firmware_on_trial();
+  load_configuration(platform_.monotonic_clock.now_ms());
+}
+
+void Esp32Node::load_configuration(std::uint64_t now) {
   const StoredConfig& stored = store_.load();
+  if (stored.state == StoredConfig::State::Unreadable) {
+    // This may be a configured device, so it must not offer its first setup
+    // with the password that all devices share. The radio stays off.
+    if (on_trial_ && now >= kTrialMs) {
+      platform_.device.log("The new firmware cannot read the stored configuration; "
+                           "going back to the previous firmware");
+      restarted_ = true;
+      platform_.device.reject_firmware();
+      return;
+    }
+    if (!next_load_ms_) {
+      platform_.device.log(kConfigUnreadable);
+      load_backoff_ms_ = kLoadRetryMinMs;
+    }
+    next_load_ms_ = now + load_backoff_ms_;
+    load_backoff_ms_ = std::min(load_backoff_ms_ * 2, kLoadRetryMaxMs);
+    return;
+  }
+  next_load_ms_.reset();
   platform_.device.log(std::string("Configuration: ") + stored_config_state_name(stored.state));
   for (const ConfigIssue& issue : stored.issues) {
     platform_.device.log("  " + issue.field + " " + issue.message);
   }
-  on_trial_ = platform_.device.firmware_on_trial();
   if (on_trial_ && !stored.config) {
     // Updates are only accepted while operating, so the configuration was
     // valid for the previous firmware. This one is for another role or cannot
@@ -110,7 +144,7 @@ void Esp32Node::enter_setup(std::string reason) {
   setup_reason_ = std::move(reason);
   quiesce();
   if (network_up_) {
-    network_down();
+    network_down("Setup starts");
   }
   wifi_.begin_setup(ap_ssid(), ap_password(), platform_.monotonic_clock.now_ms());
   platform_.device.log("Setup: " + setup_reason_);
@@ -142,11 +176,19 @@ void Esp32Node::poll() {
   if (restart_at_ms_ && now >= *restart_at_ms_) {
     restarted_ = true;
     role_.force_safe();
-    if (on_trial_) {
+    if (on_trial_ && !next_load_ms_) {
       platform_.device.confirm_firmware();  // it works well enough to be told to restart
     }
     platform_.device.restart();
     return;
+  }
+  if (next_load_ms_) {
+    if (now >= *next_load_ms_) {
+      load_configuration(now);
+    }
+    if (next_load_ms_ || restarted_) {
+      return;
+    }
   }
   watch_clock();
   poll_trial(now);
@@ -163,15 +205,28 @@ void Esp32Node::poll() {
                            ", http://192.168.1.1/");
     }
   }
-  if (wifi_.online() != network_up_) {
-    if (network_up_) {
-      network_down();
-    } else {
-      network_up();
+  if (wifi_.ap_stuck() != logged_ap_stuck_) {
+    logged_ap_stuck_ = wifi_.ap_stuck();
+    if (logged_ap_stuck_) {
+      platform_.device.log("Connected again, but the recovery access point is still on");
     }
+  }
+  if (network_up_ && !wifi_.online()) {
+    network_down("Wi-Fi connection ended");
+  } else if (network_up_ && wifi_.link().ip != network_ip_) {
+    // Connections of the old address are dead, also if nobody has noticed yet.
+    network_down("The address has changed");
+  }
+  if (wifi_.online() && !network_up_) {
+    network_up(now);
+  } else if (network_up_ && !announced_ && now >= next_announcement_ms_ && role_idle()) {
+    announce(now);
   }
   update_operation();
   if (operational_) {
+    if (!mqtt_->status().connected) {
+      role_.interrupt();  // before the client cleans up after a loss
+    }
     mqtt_->poll();
     watch_mqtt();
     diagnostics_->poll();
@@ -197,9 +252,11 @@ void Esp32Node::update_operation() {
   }
 }
 
-// Ends what the role is doing and closes its session. Its own disconnect rule
-// stops a transmission or a wait for feedback; force_safe() then makes sure.
+// Ends what the role is doing, a transmission first, and closes its session.
+// Its own disconnect rule ends a wait for feedback; force_safe() then makes
+// sure.
 void Esp32Node::quiesce() {
+  role_.interrupt();
   if (mqtt_) {
     mqtt_->suspend();
     watch_mqtt();
@@ -211,19 +268,33 @@ void Esp32Node::quiesce() {
   role_.force_safe();
 }
 
-void Esp32Node::network_up() {
+void Esp32Node::network_up(std::uint64_t now) {
   network_up_ = true;
   const NodeConfig& config = *store_.current().config;
-  platform_.network.start(config);
-  platform_.updater.enable(config.esp32->ota_password);
   const StationLink& link = wifi_.link();
+  network_ip_ = link.ip;
   platform_.device.log("Connected to " + link.ssid + " (" + bssid_text(link.bssid) + ", " +
-                       std::to_string(link.rssi_dbm) + " dBm), http://" + link.ip +
-                       "/ or http://" + config.esp32->mdns_name + ".local/");
+                       std::to_string(link.rssi_dbm) + " dBm), http://" + link.ip + "/");
+  platform_.network.start_time_sync(config);
+  platform_.updater.enable(config.esp32->ota_password);
+  announce(now);
 }
 
-void Esp32Node::network_down() {
+// Without its name the node works, but people do not find it.
+void Esp32Node::announce(std::uint64_t now) {
+  const NodeConfig& config = *store_.current().config;
+  announced_ = platform_.network.announce(config);
+  next_announcement_ms_ = now + kAnnounceRetryMs;
+  platform_.device.log(announced_ ? "Registered as http://" + config.esp32->mdns_name + ".local/"
+                                  : "The name " + config.esp32->mdns_name +
+                                        ".local could not be registered; trying again in "
+                                        "30 seconds");
+}
+
+void Esp32Node::network_down(std::string_view why) {
+  role_.interrupt();  // everything below can take time
   network_up_ = false;
+  announced_ = false;
   platform_.network.stop();
   platform_.updater.disable();
   if (mqtt_) {
@@ -232,11 +303,13 @@ void Esp32Node::network_down() {
     mqtt_->suspend();
     watch_mqtt();
   }
-  platform_.device.log("Wi-Fi connection ended");
+  platform_.device.log(why);
 }
 
 void Esp32Node::poll_trial(std::uint64_t now) {
-  if (on_trial_ && now >= kTrialMs) {
+  // Confirming writes flash, which holds up interrupts: not during a
+  // transmission, whose end is measured in one.
+  if (on_trial_ && now >= kTrialMs && role_idle()) {
     on_trial_ = false;
     platform_.device.confirm_firmware();
     platform_.device.log("The new firmware works and stays installed");
@@ -258,11 +331,16 @@ void Esp32Node::poll_update(std::uint64_t now) {
         platform_.updater.answer(false);
         update_requested_ms_.reset();
       } else if (role_.idle()) {
-        platform_.device.log("Installing new firmware");
         installing_ = true;
         installing_since_ms_ = now;
         quiesce();
-        platform_.updater.answer(true);
+        if (platform_.updater.answer(true)) {
+          platform_.device.log("Installing new firmware");
+        } else {
+          installing_ = false;  // update_operation() starts operating again
+          platform_.device.log("The request to update expired before it was granted");
+        }
+        update_requested_ms_.reset();
       }
       return;
 
@@ -356,7 +434,11 @@ std::vector<std::string> Esp32Node::problems() {
   if (installing_) {
     out.emplace_back("A firmware update is being installed.");
   }
-  if (setup_reason_.empty() && !wifi_.online()) {
+  if (next_load_ms_) {
+    out.emplace_back(kConfigUnreadable);
+  } else if (wifi_.closing_ap()) {
+    out.emplace_back("The recovery access point is still on. Trying to switch it off.");
+  } else if (setup_reason_.empty() && !wifi_.online()) {
     out.emplace_back("Not connected to Wi-Fi.");
   }
   if (operational_ && network_up_) {
@@ -425,6 +507,8 @@ Json Esp32Node::web_overview() {
     wifi["bssid"] = bssid_text(link.bssid);
     wifi["rssi_dbm"] = link.rssi_dbm;
     wifi["channel"] = link.channel;
+    wifi["name"] = stored.config->esp32->mdns_name + ".local";
+    wifi["name_registered"] = announced_;
   } else if (wifi_.mode() != WifiMode::Station) {
     wifi["ip"] = "192.168.1.1";
     wifi["access_point"] = ap_ssid();
@@ -501,6 +585,9 @@ std::optional<std::string> Esp32Node::web_locked() {
   if (restart_at_ms_) {
     return "The device is about to restart.";
   }
+  if (next_load_ms_) {
+    return kConfigUnreadable;
+  }
   return std::nullopt;
 }
 
@@ -546,7 +633,7 @@ void Esp32Node::run_command(std::string_view line) {
     device.log("restart            restart; also leaves setup");
   } else if (line == "status") {
     print_status();
-  } else if (installing_ || restart_at_ms_) {
+  } else if (installing_ || restart_at_ms_ || (next_load_ms_ && line != "restart")) {
     device.log(*web_locked());
   } else if (line == "setup") {
     if (setup_reason_.empty()) {

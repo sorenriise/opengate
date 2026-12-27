@@ -85,8 +85,14 @@ void StationManager::poll(std::uint64_t now_ms, bool idle, bool admin_active) {
     return;
   }
   link_ = radio_.link();
+  if (phase_ == Phase::Connected && !(link_.associated && link_.has_ip)) {
+    ++counters_.losses;
+    offline_since_ms_ = now_ms;
+    phase_ = Phase::Lost;
+    return;  // the radio is left alone until the node has seen it
+  }
   poll_scan(now_ms, idle);
-  if (mode_ != WifiMode::Station) {
+  if (mode_ != WifiMode::Station && phase_ != Phase::ClosingAp) {
     keep_ap_running(now_ms);
   }
   if (mode_ == WifiMode::Setup) {
@@ -120,7 +126,12 @@ void StationManager::poll(std::uint64_t now_ms, bool idle, bool admin_active) {
 
     case Phase::Attempting:
       if (link_.has_ip) {
-        connected(now_ms);
+        if (mode_ == WifiMode::Recovery) {
+          ap_stops_ = 0;
+          close_ap(now_ms);
+        } else {
+          connected(now_ms);
+        }
       } else if (link_.failed || now_ms >= deadline_ms_) {
         ++counters_.failed_attempts;
         ++next_target_;
@@ -128,15 +139,32 @@ void StationManager::poll(std::uint64_t now_ms, bool idle, bool admin_active) {
       }
       break;
 
-    case Phase::Connected:
+    case Phase::ClosingAp:
       if (!link_.associated || !link_.has_ip) {
-        ++counters_.losses;
-        offline_since_ms_ = now_ms;
-        if (scan_purpose_ != ScanPurpose::None) {
-          interrupt_scan();
-        }
+        begin_round(now_ms);  // still in recovery; the access point comes back
+      } else if (!radio_.ap_active()) {
+        connected(now_ms);
+      } else if (now_ms >= deadline_ms_) {
+        close_ap(now_ms);
+      }
+      break;
+
+    case Phase::Lost:
+      if (scan_purpose_ != ScanPurpose::None) {
+        interrupt_scan();
+      }
+      if (link_.associated) {
+        // Only the address is gone, as when a DHCP server assigns another one.
+        // No other access point is needed unless that takes too long.
+        phase_ = Phase::Attempting;
+        deadline_ms_ = now_ms + timing_.attempt_timeout_ms;
+      } else {
         begin_round(now_ms);
-      } else if (idle && now_ms >= next_roaming_ms_ && scan_purpose_ == ScanPurpose::None) {
+      }
+      break;
+
+    case Phase::Connected:
+      if (idle && now_ms >= next_roaming_ms_ && scan_purpose_ == ScanPurpose::None) {
         if (!start_scan(ScanPurpose::Roaming, now_ms)) {
           next_roaming_ms_ = now_ms + timing_.roaming_interval_ms;
         }
@@ -302,14 +330,30 @@ void StationManager::round_failed(std::uint64_t now_ms) {
   }
 }
 
-void StationManager::connected(std::uint64_t now_ms) {
-  if (mode_ == WifiMode::Recovery) {
-    // First the access point goes, then online() lets the node's services
-    // start: they never run with both subnets present.
-    radio_.stop_ap();
-    ap_running_ = false;
-    mode_ = WifiMode::Station;
+// First the access point goes, then online() lets the node's services start:
+// they never run with both networks present, which can use the same subnet.
+void StationManager::close_ap(std::uint64_t now_ms) {
+  ap_running_ = false;
+  if (ap_stops_ >= timing_.ap_stops_per_restart) {
+    // The driver does not let go of it. A clean start ends both networks;
+    // recovery then goes on as after a failed round.
+    targets_.clear();
+    restart_radio(now_ms);
+    phase_ = Phase::Waiting;
+    deadline_ms_ = now_ms + timing_.recovery_backoff_ms;
+    return;
   }
+  radio_.stop_ap();
+  phase_ = Phase::ClosingAp;
+  deadline_ms_ = now_ms + (std::uint64_t{timing_.ap_stop_retry_ms} << ap_stops_);
+  ++ap_stops_;
+  if (!radio_.ap_active()) {
+    connected(now_ms);
+  }
+}
+
+void StationManager::connected(std::uint64_t now_ms) {
+  mode_ = WifiMode::Station;
   ++counters_.connections;
   phase_ = Phase::Connected;
   targets_.clear();

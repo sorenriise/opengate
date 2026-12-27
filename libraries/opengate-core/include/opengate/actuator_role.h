@@ -22,6 +22,7 @@ class ActuatorRole : public NodeRole {
   std::vector<MqttSubscription> subscriptions(const NodeConfig& config) override;
   void start(const NodeConfig& config, NodeServices services) override;
   void poll() override { node_->poll(); }
+  void interrupt() override;
   bool idle() override;
   void force_safe() override;
   Json overview() override;

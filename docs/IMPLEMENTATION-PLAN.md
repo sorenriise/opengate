@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.10)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.11)
 
 ## 1. First implementation and future target
 
@@ -246,7 +246,9 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
   * **Key scanning beside the main loop.** A 2 ms timer in its own high-priority task scans one row per step (every key each 8 ms) and debounces; the main loop fetches the key presses. Web requests, Wi-Fi scans and reconnects in the main loop cannot delay it. Rows are open-drain outputs, columns use the chip's pull-ups.
   * **Keypad out of service.** In setup, recovery, during an update and before a restart the rows are released, keys have no effect (now or later) and the backlight is OFF. In operation it is steadily ON as specified, also without Wi-Fi or broker.
   * **RF from the pulse peripheral (RMT).** The whole sequence is loaded into the chip's pulse memory before it starts, in 1 µs steps, so its timing does not depend on software, and it ends LOW by itself. The pin is connected to the peripheral only during a sequence and is a plain output at LOW otherwise.
-  * **RF supervision.** A sequence that ends more than 1 ms early, is not over 100 ms after its scheduled end, does not start, or leaves the pin HIGH is a hardware fault: pin LOW, `fault` until the next restart.
+  * **RF supervision.** A sequence that ends more than 1 ms early, takes 100 ms longer than scheduled (also when that is only noticed afterwards), does not start, or leaves the pin HIGH is a hardware fault: pin LOW, `fault` until the next restart.
+  * **Loss of the connection.** Whatever ends it (Wi-Fi, a new address, the broker, setup, an update, a restart), the RF output is cut first and the command counted as aborted; only then does the cleanup of the network and MQTT begin, which can take time.
+  * **Recovery of the common platform.** Added after a review: a recovery access point that does not stop, storage that cannot be read, an update request that expires, a failed mDNS registration and an address change while associated are each handled without a restart ([REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–5). One limit remains outside our code: if the chip's storage partition itself has no usable structure, the Arduino core erases it before our firmware starts, and the device then really is empty.
   * **Restart and crash.** Before a planned restart the pin is LOW. A crash or watchdog reset drives it LOW before the crash report is printed. Nothing is resumed. While the chip starts, and on a board without a valid configuration, the pin is not driven; the external pull-down resistor on DATA keeps it LOW and is required ([M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2).
   * **Limits.** `tx_gpio` only on pins that nothing pulls or drives HIGH while the chip starts; a sequence of at most 1.5 s, so that every valid configuration fits into the pulse memory ([REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §6.2).
   * **Overview.** Counters for entries, keys, transmissions and faults, the longest time between key scans, the longest pause of the main loop, and the measured length of the last sequence. Never which keys were pressed.

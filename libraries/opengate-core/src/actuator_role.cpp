@@ -15,6 +15,12 @@ void ActuatorRole::start(const NodeConfig& config, NodeServices services) {
   }
 }
 
+void ActuatorRole::interrupt() {
+  if (node_) {
+    node_->interrupt();
+  }
+}
+
 bool ActuatorRole::idle() {
   return !player_ || player_->status() != RfStatus::Transmitting;
 }

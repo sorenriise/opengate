@@ -303,7 +303,8 @@ function showOverview(data) {
     el('strong', {}, data.ready ? 'Ready to operate' : 'Not ready to operate'),
     data.ready ? null : el('ul', {}, ...data.problems.map((text) => el('li', {}, text))));
   const configured = { empty: 'no', valid: 'yes', needs_admin_password: 'administrator password missing',
-    invalid: 'not valid for this firmware', damaged: 'damaged' }[data.configuration];
+    invalid: 'not valid for this firmware', damaged: 'damaged',
+    unreadable: 'cannot be read' }[data.configuration];
   const modes = { setup: 'setup access point', recovery: 'recovery access point, still trying Wi-Fi',
     station: 'station' };
   const nodes = [notice,
@@ -313,6 +314,8 @@ function showOverview(data) {
         new Date(data.build_date_utc_ms).toISOString().slice(0, 10)],
       ['Running for', duration(data.uptime_ms)], ['Last restart', words(data.reset_reason)]]),
     card('Wi-Fi', [['Mode', modes[wifi.mode] || wifi.mode], ['Address', wifi.ip],
+      ['Name', wifi.name === undefined || wifi.name_registered ? wifi.name
+        : wifi.name + ' is not registered; trying again every 30 seconds'],
       ['Access point', wifi.access_point], ['Network', wifi.ssid],
       ['Signal', wifi.rssi_dbm === undefined ? null : wifi.rssi_dbm + ' dBm'],
       ['Connected to', wifi.bssid === undefined ? null : wifi.bssid + ', channel ' + wifi.channel],

@@ -238,6 +238,13 @@ A board that has no Wi-Fi for two minutes opens the setup network again,
 protected by the setup password from its configuration, keeps the
 configuration and goes on trying. It closes the network when Wi-Fi is back.
 
+If the serial console says that the stored configuration cannot be read, the
+board stays out of service, without any network, and tries again by itself. It
+does not offer a new setup, because it may well be configured. If that does not
+end after a restart or a power cycle, the flash is probably defective. As a
+last resort `pio run -d projects/<role> -t erase` over USB deletes everything;
+install the firmware again and set the board up as new.
+
 On the serial console (USB, 115200 baud) type `help` for the commands:
 
 | Command | Effect |
@@ -451,23 +458,24 @@ or the Bluetooth stack reappear.
 
 ### What has been verified
 
-Results of 2026-12-24. "CI" is the GitHub Actions workflow in
+Results of 2026-12-27. "CI" is the GitHub Actions workflow in
 `.github/workflows/ci.yml`, which repeats these checks on every pull request
 and reports tool versions and results as annotations on the run.
 
 | Check | Where | Result |
 | --- | --- | --- |
 | Native build with warnings as errors | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 and Clang 18.1.3 | Clean |
-| All CTest entries: 382 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 460 of 460 pass |
+| All CTest entries: 402 unit tests, 67 integration tests against Mosquitto 2.0.18 (11 lifecycle tests through each of libmosquitto and espMqttClient, 1 for a slow TCP handshake, 5 broker, 6 Logger, 17 credential data plane, 16 gate path; 5 of the last two groups use the real service programs), program and build checks | Linux x86-64: Ubuntu 24.04, GCC 13.3.0 | 480 of 480 pass |
 | All unit tests and the gate path integration tests under AddressSanitizer and UndefinedBehaviorSanitizer | Linux x86-64: GCC 13.3.0 | Nothing reported |
 | MQTT client, ESP32 node and key reader unit tests and all integration tests under ThreadSanitizer | Linux x86-64: GCC 13.3.0 | No data race reported |
 | Fixtures, independent check | `scripts/check_fixtures.py`, Python standard library | 327 checks pass |
 | ESP32 web interface in a browser, from first setup to a changed configuration, phone and desktop size | `opengate-ui-preview` (simulated hardware) with Chromium; a one-time scripted check, not part of the repository | Works |
 | ESP32 platform code in Espressif's ESP32-C3 emulator: configuration in NVS, web server, restart, update over the network, wrong update password, return to the previous firmware after a crash, watchdog | QEMU, with a simulated radio because the emulator has none; a one-time check with the M4 code, not part of the repository | Works |
 | Pin drivers in the same emulator: key scans while the main loop is blocked for 3 s, an RF sequence that never ends, a crash | QEMU, which has no pins and no pulse peripheral, so no waveform; a one-time check, not part of the repository | A scan at least every 9 ms; fault after 430 ms; restarts |
+| Storage and mDNS calls in the same emulator: blank, stored and erased configuration, storage that was not initialized, repeated registration of the name | QEMU; a one-time check, not part of the repository | As the node expects |
 | Installation of the broker and the services as documented, invalid configuration, killed services and broker, persistence | CI, Linux arm64 under systemd (`scripts/test-pi-install.sh`); also in a container with a reboot and a sudden stop | All checks pass |
 | ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
-| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 460 of 460 pass |
+| All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 480 of 480 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
 | Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 

@@ -176,6 +176,26 @@ TEST(RfPlayer, ALateLookStillSeesACompleteSequence) {
   EXPECT_EQ(f.player.problem(), "");
 }
 
+TEST(RfPlayer, ALateLookStillSeesThatASequenceTookTooLong) {
+  // Both looked at 500 ms after the start of a 330 ms schedule.
+  const auto look = [](std::uint64_t took_us) {
+    Fixture f;
+    f.hardware.ends_after_us = took_us;
+    EXPECT_TRUE(f.player.start(f.schedule));
+    f.clock.now += 500;
+    const RfStatus status = f.player.status();
+    EXPECT_EQ(f.player.last_sequence_us(), took_us);
+    if (status == RfStatus::Fault) {
+      f.expect_fault("took too long");
+    }
+    return status;
+  };
+  EXPECT_EQ(look(330000), RfStatus::Idle);
+  EXPECT_EQ(look(330000 + kRfOverrunMs * 1000 - 1), RfStatus::Idle);
+  EXPECT_EQ(look(330000 + kRfOverrunMs * 1000), RfStatus::Fault);
+  EXPECT_EQ(look(460000), RfStatus::Fault);
+}
+
 TEST(RfPlayer, ForceLowEndsASequenceForGood) {
   Fixture f;
   ASSERT_TRUE(f.player.start(f.schedule));

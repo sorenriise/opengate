@@ -54,6 +54,11 @@ class NodeRole {
   // right after the session was closed for one of the reasons above, so that
   // the role ends what it was doing.
   virtual void poll() = 0;
+  // The connection is over or about to be closed: end at once what must not
+  // outlive it, and remember that it was cut short. Called before the network
+  // and MQTT cleanup, which can take time, and in every turn without a
+  // connection.
+  virtual void interrupt() {}
   // Nothing in progress that a Wi-Fi scan or an update could disturb.
   virtual bool idle() = 0;
   // Outputs to their safe level (RF LOW). At any time, also before start().
@@ -68,8 +73,13 @@ class NodeRole {
 class NetworkServices {
  public:
   virtual ~NetworkServices() = default;
-  // Each time the station gets its address: announces the names again.
-  virtual void start(const NodeConfig& config) = 0;
+  // Each time the station gets an address: asks for the time now, then
+  // regularly.
+  virtual void start_time_sync(const NodeConfig& config) = 0;
+  // Registers the node's name and its web and update services in mDNS, again
+  // if they were registered before. False when not all of it is registered.
+  virtual bool announce(const NodeConfig& config) = 0;
+  // The network is gone: nothing is announced any more.
   virtual void stop() = 0;
   // Uptime of the last time synchronization, if there was one.
   virtual std::optional<std::uint64_t> last_time_sync_ms() = 0;
@@ -91,7 +101,8 @@ class FirmwareUpdater {
   virtual void enable(const std::string& password) = 0;
   virtual void disable() = 0;
   virtual State state() = 0;
-  virtual void answer(bool allow) = 0;
+  // False when the request had already expired: nothing will be installed.
+  virtual bool answer(bool allow) = 0;
   virtual void acknowledge_failure() = 0;
 };
 
@@ -172,6 +183,7 @@ class Esp32Node final : private WebBackend {
   void web_restart() override;
   std::optional<std::string> web_locked() override;
 
+  void load_configuration(std::uint64_t now);
   void start_configured(const NodeConfig& config);
   void enter_setup(std::string reason);
   std::string ap_ssid() const;
@@ -181,8 +193,9 @@ class Esp32Node final : private WebBackend {
   void poll_trial(std::uint64_t now);
   void update_operation();
   void quiesce();
-  void network_up();
-  void network_down();
+  void network_up(std::uint64_t now);
+  void network_down(std::string_view why);
+  void announce(std::uint64_t now);
   void watch_mqtt();
   void watch_clock();
   void send_reports();
@@ -202,10 +215,16 @@ class Esp32Node final : private WebBackend {
   std::unique_ptr<ManagedMqttClient> mqtt_;
   std::unique_ptr<DiagnosticPublisher> diagnostics_;
 
+  // Set while the stored configuration cannot be read: when to try again.
+  std::optional<std::uint64_t> next_load_ms_;
+  std::uint32_t load_backoff_ms_ = 0;
   bool started_ = false;       // the role runs with a valid configuration
   std::string setup_reason_;   // empty: not in setup
   bool operational_ = false;
   bool network_up_ = false;
+  std::string network_ip_;     // the address the services were started with
+  bool announced_ = false;     // mDNS
+  std::uint64_t next_announcement_ms_ = 0;
   bool installing_ = false;
   std::uint64_t installing_since_ms_ = 0;
   bool on_trial_ = false;
@@ -215,6 +234,7 @@ class Esp32Node final : private WebBackend {
 
   // For log lines and one-time diagnostics on changes.
   WifiMode logged_mode_ = WifiMode::Off;
+  bool logged_ap_stuck_ = false;
   bool logged_mqtt_connected_ = false;
   MqttFailure logged_mqtt_failure_ = MqttFailure::None;
   bool clock_was_ready_ = false;

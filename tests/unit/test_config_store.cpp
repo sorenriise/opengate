@@ -1,6 +1,7 @@
 // The two-slot configuration store (REQ-ESP32-COMMON §4.3 and §7) and the
 // form model of the Configuration tab.
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -150,6 +151,41 @@ TEST(ConfigStore, DamagedAndForeignRecordsAreNotUsed) {
   EXPECT_EQ(keypad_store.load().state, StoredConfig::State::Invalid);
   EXPECT_FALSE(keypad_store.current().config);
   EXPECT_FALSE(keypad_store.current().issues.empty());
+}
+
+TEST(ConfigStore, ASlotThatCannotBeReadIsNotAnEmptyOne) {
+  MemoryConfigFlash flash;
+  ConfigStore first(flash, Role::Keypad);
+  first.load();
+  first.commit(keypad("old"));  // slot 0
+  first.commit(keypad("new"));  // slot 1
+  const auto before = flash.slots;
+  flash.writes = flash.erases = 0;
+  for (const std::array<int, 2> failing : {std::array{1, 1}, std::array{1, 0}, std::array{0, 1}}) {
+    flash.failing_reads = failing;
+    ConfigStore store(flash, Role::Keypad);
+    EXPECT_EQ(store.load().state, StoredConfig::State::Unreadable)
+        << "also with one good slot: the other may be newer";
+    EXPECT_FALSE(store.current().config);
+    EXPECT_TRUE(store.current().document.empty());
+    EXPECT_EQ(store.commit(keypad("other")), ConfigStore::CommitResult::WriteFailed);
+    EXPECT_NE(store.reset_credentials(), ConfigStore::CommitResult::Saved);
+    EXPECT_EQ(flash.writes + flash.erases, 0);
+    flash.failing_reads = {};
+    ASSERT_EQ(store.load().state, StoredConfig::State::Valid);
+    EXPECT_EQ(store.current().config->area, "new");
+    EXPECT_EQ(flash.slots, before);
+  }
+}
+
+TEST(ConfigStore, ASaveThatCannotBeReadBackKeepsTheOldConfiguration) {
+  MemoryConfigFlash flash;
+  ConfigStore store(flash, Role::Keypad);
+  store.load();
+  store.commit(keypad("old"));
+  flash.failing_reads = {0, 1};
+  EXPECT_EQ(store.commit(keypad("new")), ConfigStore::CommitResult::WriteFailed);
+  EXPECT_EQ(stored_area(flash), "old");
 }
 
 TEST(ConfigStore, TheLargestPossibleConfigurationFits) {

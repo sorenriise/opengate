@@ -28,8 +28,8 @@ void OtaUpdater::disable() {
   enabled_ = false;  // a running transfer ends by itself without a network
 }
 
-void OtaUpdater::answer(bool allow) {
-  change(State::Requested, allow ? State::Installing : State::Ready);
+bool OtaUpdater::answer(bool allow) {
+  return change(State::Requested, allow ? State::Installing : State::Ready);
 }
 
 void OtaUpdater::acknowledge_failure() {

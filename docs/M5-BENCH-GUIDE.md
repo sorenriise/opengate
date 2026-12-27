@@ -1,4 +1,4 @@
-# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.0)
+# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.1)
 
 These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, the boards and the firmware version.
 
@@ -106,6 +106,7 @@ Update the installation as described in [config/README.md](../config/README.md):
 | 12 | Stop the broker (`sudo systemctl stop mosquitto`), enter a code, start the broker again. | 3 fast blinks at once; after the reconnection nothing is sent late. | |
 | 13 | Load the machine: open the Overview in two browsers, start Wi-Fi scans in the Wi-Fi Scan tab, switch the access point off and on. Meanwhile enter codes. Then read the Overview, section Operation. | No key is lost or doubled. **Longest time between key scans** at most 10 ms, **Key presses lost** 0. **Longest main loop pause** is how late a blink can be: write it down. | |
 | 14 | Switch the access point off for three minutes, press keys, switch it on again. | With the recovery network the light goes off and keys do nothing: out of service. When Wi-Fi is back the light is on, and nothing of what was typed is sent. | |
+| 14a | Give the board another address while it stays connected: on the DHCP server of the test network set the lease time to 2 minutes, restart the board, then reserve a different address for its MAC address (the device ID on the Overview) and wait for the next renewal. Then open the page in a new private window, by the new address and by `http://<mdns_name>.local/`, and enter a test code. | The serial console says that the address has changed, or that Wi-Fi ended and is back. Both addresses open the page. The Overview shows the new address and a **Running for** time that has not started again. The code is answered: the MQTT subscription is back. | |
 | 15 | Logic analyzer on the four rows, no key pressed. | One row LOW at a time for 2 ms, each every 8 ms; between the pulses the line is open (with the analyzer's input it may float), never driven HIGH. | |
 
 If a key is stuck, or a row is shorted to a column, the Overview says so after a minute.
@@ -121,9 +122,11 @@ If a key is stuck, or a row is shorted to a column, the Overview says so after a
 | 16 | Record while you: plug the board in; press RESET; type `restart` and `setup` on the serial console; hold BOOT and press RESET; install a firmware over the network. | The line stays LOW all the time. Note anything longer than 1 µs. | |
 | 17 | Record one sequence. From the repository: `python3 scripts/bench_open_command.py \| mosquitto_pub -h <broker> -q 1 -s -t hoa/gate/main/actuator/cmd/open` | One sequence. `actuator/state` goes `transmitting`, then `idle`; `actuator/result` says `completed`. | |
 | 18 | Measure the recording, with the default timing. | See the table below. | |
-| 19 | Repeat step 17 ten times while the Overview is open in two browsers and Wi-Fi scans run. | The same times. The Overview shows **Last measured length us** close to 330000. | |
+| 19 | Repeat step 17 ten times while the Overview is open in two browsers and Wi-Fi scans run. | The same times. Each time, compare **Last measured length us** on the Overview with the recording and write down the largest difference. The board measures in an interrupt, which can be late, so its value may be a little higher. A sequence measured 100 ms too long is treated as a fault; a difference of more than a few milliseconds needs a look before that limit can be trusted. | |
 | 20 | Send the same command twice: `python3 scripts/bench_open_command.py > /tmp/c`, then `mosquitto_pub ... -s < /tmp/c` two times within five seconds. | One sequence; the second result is `rejected`, `duplicate`. Sent again after ten seconds: `expired`. | |
 | 21 | In the Configuration tab set **Frames per sequence** to 20 (a sequence of 1.41 s). Send a command and, during it, stop the broker on the Pi: `mosquitto_pub ...; sleep 0.5; sudo systemctl kill -s KILL mosquitto` | The line goes LOW early and stays LOW. After the reconnection: no result for that command, one `rf_aborted` record, nothing is transmitted. | |
+| 21a | The same, but end the Wi-Fi connection during the sequence instead of stopping the broker: on the administration page of the access point, disconnect or block the board. Cutting the access point's power is not enough: the board notices that only after about six seconds, when the sequence is long over. | The line goes LOW early and stays LOW. After the reconnection the same as in 21: no result, one `rf_aborted` record, nothing transmitted. Overview: **Cut short by a lost connection** one higher, **Completed** unchanged. | |
+| 21b | Change the address of this board as in step 14a. After the change, send the command of step 20 once more from the same file, then a new one. | No restart. The old command is refused, the new one gives exactly one sequence. | |
 | 22 | The same, but press RESET during the sequence, and once more with `restart` on the serial console. | LOW at once, no pulse afterwards, not even after the reconnection. | |
 | 23 | In a scratch copy, put `delay(50); abort();` in front of `return started;` in `projects/actuator/src/rmt_pulses.cpp`, flash it, send a command. Flash the normal firmware afterwards. | LOW within a millisecond of the crash, a restart, nothing resumed. The next `boot` record says `crash`. | |
 
@@ -160,5 +163,6 @@ The clock of the board is a crystal: 330 µs (0.1 %) more or less would already 
 | Firmware versions | |
 | Raspberry Pi OS and Mosquitto version (`mosquitto -h \| head -1`) | |
 | Longest time between key scans / longest main loop pause | |
+| Largest difference between the measured length on the Overview and the recording (step 19) | |
 | Measured carrier frequency | |
 | Steps not done, and why | |

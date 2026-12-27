@@ -57,7 +57,12 @@ class WifiRadio {
   // The protected access point at 192.168.1.1 with DHCP. It never forwards
   // traffic to the station interface.
   virtual bool start_ap(const std::string& ssid, const std::string& password) = 0;
+  // Asks for the access point to be switched off. That can fail or take a
+  // moment: only ap_active() tells.
   virtual void stop_ap() = 0;
+  // False only when the access point and its network interface are known to be
+  // off.
+  virtual bool ap_active() = 0;
 
   // Switches the radio off and on again: a clean start of the driver. The
   // access point and the station connection are gone afterwards.
@@ -87,6 +92,10 @@ struct StationTiming {
   // also drops whoever is connected to the access point.
   std::uint32_t recovery_rounds_per_restart = 5;
   std::uint32_t ap_retry_ms = 5000;  // when the access point did not start
+  // When it did not stop: 1, 2, 4 and 8 s until the next attempt, then the
+  // radio is restarted.
+  std::uint32_t ap_stop_retry_ms = 1000;
+  std::uint32_t ap_stops_per_restart = 4;
   std::uint32_t recovery_after_ms = 120000;  // §6.2: without a station IP
   std::uint32_t roaming_interval_ms = 120000;  // §6.2
 };
@@ -132,8 +141,15 @@ class StationManager {
   void poll(std::uint64_t now_ms, bool idle, bool admin_active);
 
   WifiMode mode() const { return mode_; }
-  // Station mode with an IP address. Never true while the access point is on.
+  // Station mode with an IP address. Never true while the access point is on or
+  // may be on. A loss shows here one turn before the radio is used again, so
+  // that the node can end first what depends on the connection.
   bool online() const { return mode_ == WifiMode::Station && phase_ == Phase::Connected; }
+  // In recovery: the station has an address again, but the access point is not
+  // confirmed off yet.
+  bool closing_ap() const { return phase_ == Phase::ClosingAp; }
+  // The same after a failed attempt; the first one can take a moment.
+  bool ap_stuck() const { return closing_ap() && ap_stops_ > 1; }
   const StationLink& link() const { return link_; }
 
   // A scan for the web interface. It never applies anything. Refused as Busy
@@ -153,7 +169,9 @@ class StationManager {
     Scanning,   // the scan that starts a round
     Releasing,  // waiting for the old connection to end
     Attempting,
+    ClosingAp,  // has an address, waits for the recovery access point to be off
     Connected,
+    Lost,       // the connection or address has just gone; the next turn acts
   };
   enum class ScanPurpose { None, Round, Roaming, Request };
 
@@ -165,6 +183,7 @@ class StationManager {
   void start_targets(std::vector<WifiTarget> targets, std::uint64_t now_ms);
   void next_target(std::uint64_t now_ms);
   void round_failed(std::uint64_t now_ms);
+  void close_ap(std::uint64_t now_ms);
   void connected(std::uint64_t now_ms);
   void enter_recovery(std::uint64_t now_ms);
   void restart_radio(std::uint64_t now_ms);
@@ -186,6 +205,7 @@ class StationManager {
   std::uint64_t next_roaming_ms_ = 0;
   std::uint32_t backoff_ms_ = 0;
   std::uint32_t recovery_failures_ = 0;
+  std::uint32_t ap_stops_ = 0;  // attempts to switch the access point off
   std::vector<WifiTarget> targets_;    // of the current round
   std::size_t next_target_ = 0;
 
