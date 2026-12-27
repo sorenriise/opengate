@@ -443,8 +443,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** The keypad firmware takes 1,289 KB of flash, the actuator firmware
-1,305 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** The keypad firmware takes 1,291 KB of flash, the actuator firmware
+1,307 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
