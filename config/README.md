@@ -103,7 +103,8 @@ sudo scripts/check-pi-services.sh --restart-test  # also kills and restarts ever
 It checks that the broker and the services run and start at boot, that the
 files are private and valid, that the clock is synchronized, that the broker
 refuses a client without the login and that all services are online. The restart
-test interrupts the system for about a minute. Repeat the first command after a
+test interrupts the system for about a minute, and is skipped if one of the
+other checks failed. Repeat the first command after a
 reboot and after a power cut. The steps for the Pi 5 are in the
 [bench guide](../docs/M5-BENCH-GUIDE.md) §3.
 
@@ -132,7 +133,11 @@ journalctl -u opengate-logger -f
 ```
 
 The service starts whether or not the broker is up and keeps trying to
-connect. On `stop` (SIGTERM) it publishes its retained `offline` status,
+connect. "active (running)" therefore does not mean that it is connected: its
+journal says `connected to the broker`, or why not. The usual reason is
+`not_authorized`: `mqtt_username` or `mqtt_password` in its file is not the
+broker's login. Correct the file, then restart the service; it reads the file
+only when it starts. On `stop` (SIGTERM) it publishes its retained `offline` status,
 disconnects and exits with status 0. systemd restarts it two seconds after any
 other exit, except for an invalid configuration (status 78), which needs an
 administrator: correct the file, then `sudo systemctl restart` the service.

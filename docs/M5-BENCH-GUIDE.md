@@ -1,4 +1,4 @@
-# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.2)
+# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.3)
 
 These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, the boards and the firmware version.
 
@@ -95,7 +95,7 @@ Update the installation as described in [config/README.md](../config/README.md):
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
-| 1 | `sudo scripts/check-pi-services.sh` | "All checks passed": broker and services run and start at boot, files are private, the clock is synchronized, the broker refuses a client without the login, all three services are online. | |
+| 1 | `sudo scripts/check-pi-services.sh` | "All checks passed": broker and services run and start at boot, files are private, the clock is synchronized, the broker refuses a client without the login, all three services are online. If a service "cannot log in", its `mqtt_password` is not the broker's: correct the file it names and restart the service. | |
 | 2 | `sudo scripts/check-pi-services.sh --restart-test` | "All checks passed" after about a minute: every service and the broker were killed and came back, the credential blocks are unchanged, the retained inventory survived. | |
 | 3 | `sudo reboot`; after two minutes step 1 again. | All checks passed without touching anything. | |
 | 4 | Pull the Pi's plug while it runs, wait ten seconds, plug it in; after two minutes step 1 again. | All checks passed. Note how long the clock took: `journalctl -b -u systemd-timesyncd`. | |

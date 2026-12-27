@@ -18,6 +18,7 @@ message(STATUS "libmosquitto: ${OPENGATE_MOSQUITTO_LIBRARY}")
 add_library(opengate-posix STATIC
   src/clocks.cpp
   src/config_file.cpp
+  src/connection_report.cpp
   src/console.cpp
   src/file_block_store.cpp
   src/file_io.cpp

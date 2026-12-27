@@ -9,6 +9,7 @@
 
 #include "opengate/config.h"
 #include "opengate/mqtt_client.h"
+#include "opengate/posix/connection_report.h"
 #include "opengate/posix/console.h"
 #include "opengate/posix/jsonl_writer.h"
 
@@ -55,9 +56,9 @@ class LoggerService {
   MqttClient& client_;
   posix::JsonlWriter& writer_;
   posix::Console& console_;
+  posix::ConnectionReport connection_;
   LoggerCounters counters_;
 
-  bool was_connected_ = false;
   std::uint32_t reported_generation_ = 0;
   bool writing_failed_ = false;
   std::uint64_t lost_in_current_failure_ = 0;

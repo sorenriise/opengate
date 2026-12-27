@@ -237,4 +237,45 @@ TEST(LoggerService, ReportsConnectionChangesAndRefusedSubscriptions) {
   EXPECT_EQ(console.find("broker-password"), std::string::npos);
 }
 
+TEST(LoggerService, SaysWhyItIsNotConnectedOnceForEachReason) {
+  Fixture f;
+  f.service.poll();
+  EXPECT_EQ(f.console_text().find("broker"), std::string::npos) << "nothing has been tried yet";
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    f.client.current.last_failure = MqttFailure::Network;  // e.g. the first of two brokers
+    f.service.poll();
+    f.client.current.last_failure = MqttFailure::NotAuthorized;
+    f.service.poll();
+  }
+  const std::string text = f.console_text();
+  const auto count = [&text](const std::string& what) {
+    std::size_t found = 0;
+    for (std::size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + 1)) {
+      ++found;
+    }
+    return found;
+  };
+  EXPECT_EQ(count("warning: not connected to the broker (network)"), 1u) << text;
+  EXPECT_EQ(count("error: not connected to the broker (not_authorized): the broker refuses the "
+                  "login; check mqtt_username and mqtt_password"),
+            1u)
+      << text;
+  EXPECT_EQ(count("broker-password"), 0u);
+
+  // After a connection it is said again, except for the reason of the loss.
+  f.client.current.last_failure = MqttFailure::None;
+  f.client.connect();
+  f.service.poll();
+  f.client.disconnect();
+  f.client.current.last_failure = MqttFailure::Network;
+  f.service.poll();
+  f.service.poll();
+  f.client.current.last_failure = MqttFailure::NotAuthorized;  // the password was changed
+  f.service.poll();
+  const std::string later = f.console_text().substr(text.size());
+  EXPECT_NE(later.find("broker connection lost (network); reconnecting"), std::string::npos);
+  EXPECT_EQ(later.find("not connected to the broker (network)"), std::string::npos) << later;
+  EXPECT_NE(later.find("not connected to the broker (not_authorized)"), std::string::npos);
+}
+
 }  // namespace

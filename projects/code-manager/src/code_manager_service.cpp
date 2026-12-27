@@ -13,6 +13,7 @@ CodeManagerService::CodeManagerService(const NodeConfig& config, MqttClient& cli
                                        IdGenerator& ids, posix::Console& console)
     : client_(client),
       console_(console),
+      connection_(console),
       diagnostics_(client, wall_clock, monotonic_clock, config.area, config.node_id),
       manager_(client, wall_clock, ids, desired_, config.area, config.node_id, this) {
   Json details = Json::object();
@@ -36,15 +37,7 @@ void CodeManagerService::poll() {
 
 void CodeManagerService::report_connection() {
   const MqttStatus status = client_.status();
-  if (status.connected != was_connected_) {
-    was_connected_ = status.connected;
-    if (status.connected) {
-      console_.info("connected to the broker");
-    } else {
-      console_.warning(std::string("broker connection lost (") +
-                       mqtt_failure_name(status.last_failure) + "); reconnecting");
-    }
-  }
+  connection_.update(status);
   if (status.subscriptions_settled && status.generation != reported_generation_) {
     reported_generation_ = status.generation;
     if (status.subscriptions_refused > 0) {

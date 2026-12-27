@@ -12,14 +12,15 @@
 #
 # Run it after the installation, and again after a reboot and after a power
 # cut: then it shows that everything starts by itself. The restart test
-# interrupts the gate system for about a minute. Use it on the bench.
+# interrupts the gate system for about a minute. Use it on the bench. It is
+# skipped if one of the other checks failed.
 #
 # It reads the MQTT login from /etc/opengate and never prints it. Exit status 0
 # means that every check passed.
 set -uo pipefail
 
 usage() {
-  sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -36,7 +37,7 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo: it reads the services' configuration." >&2
   exit 2
 fi
-for tool in systemctl timedatectl mosquitto_sub python3 sha256sum ss; do
+for tool in systemctl journalctl timedatectl mosquitto_sub python3 sha256sum ss ps; do
   if ! command -v "$tool" > /dev/null; then
     echo "'$tool' is not installed" >&2
     exit 2
@@ -75,13 +76,20 @@ print(eval(sys.argv[2], {"c": c}))' "$(config_of "$1")" "$2" 2> /dev/null
 }
 
 # mosquitto_sub reads its options from here, so the password is not on a
-# command line. Removed at the end.
+# command line. One directory for each service's login. Removed at the end.
 private="$(mktemp -d)"
-trap 'rm -rf "$private"' EXIT
+validator_stopped=false
+clean_up() {
+  rm -rf "$private"
+  if $validator_stopped; then systemctl start opengate-validator; fi
+}
+trap clean_up EXIT
+trap 'exit 130' INT TERM
 chmod 700 "$private"
 
+login=""  # the directory of a login that works
 subscribe() {  # the retained message of a topic
-  XDG_CONFIG_HOME="$private" timeout 6 mosquitto_sub -t "$1" -C 1 -W 4 2> /dev/null
+  XDG_CONFIG_HOME="$login" timeout 6 mosquitto_sub -t "$1" -C 1 -W 4 2> /dev/null
 }
 
 echo "== Installation"
@@ -119,23 +127,44 @@ fi
 
 echo "== Broker"
 umask 077
-if ! python3 - "$(config_of opengate-validator)" "$private/mosquitto_sub" << 'EOF'
+# login_works <service>: logs in with the first broker address, the user name
+# and the password of the service's configuration. Otherwise `answer` says why not.
+login_works() {
+  local file options="$private/$1"
+  file="$(config_of "$1")"
+  mkdir -p "$options"
+  if ! python3 - "$file" "$options/mosquitto_sub" 2> /dev/null << 'EOF'
 import json, sys
 c = json.load(open(sys.argv[1]))
 broker = c["mqtt_brokers"][0]
 with open(sys.argv[2], "w") as out:
-    out.write("-h %s\n-p %d\n-u %s\n-P %s\n" % (broker["host"], broker["port"],
+    out.write("-h %s\n-p %d\n-u %s\n-P %s\n" % (broker["host"], broker.get("port", 1883),
                                                c["mqtt_username"], c["mqtt_password"]))
 EOF
-then
-  fail "the MQTT login could not be read from $(config_of opengate-validator)"
-fi
+  then
+    answer="the login could not be read from $file"
+    return 1
+  fi
+  # -E ends it as soon as the broker has accepted the subscription.
+  if answer="$(XDG_CONFIG_HOME="$options" timeout 6 mosquitto_sub -t opengate/check -E -W 4 2>&1)"
+  then
+    return 0
+  fi
+  if [[ "${answer,,}" == *"not authori"* ]]; then
+    answer="the broker refuses mqtt_username or mqtt_password in $file"
+  else
+    answer="the broker address in $file does not answer (${answer:-timeout})"
+  fi
+  return 1
+}
 host="$(field opengate-validator 'c["mqtt_brokers"][0]["host"]')"
-port="$(field opengate-validator 'c["mqtt_brokers"][0]["port"]')"
+port="$(field opengate-validator 'c["mqtt_brokers"][0].get("port", 1883)')"
 answer="$(XDG_CONFIG_HOME=/nonexistent HOME=/nonexistent timeout 6 \
   mosquitto_sub -h "$host" -p "$port" -t 'hoa/#' -C 1 -W 2 2>&1)"
 if [[ "${answer,,}" == *"not authori"* ]]; then
   ok "the broker refuses a client without the login"
+elif [[ "$answer" == "Error: "* ]]; then
+  fail "no broker answers at $host, port $port (${answer#Error: })"
 else
   fail "the broker must refuse a client without the login"
 fi
@@ -156,10 +185,41 @@ inventory() {
 }
 inventory_blocks() { inventory | python3 -c 'import json, sys
 m = json.load(sys.stdin); m.pop("timestamp", None); print(json.dumps(m, sort_keys=True))' 2> /dev/null; }
+# Why a service with a good login is not online, as far as this can be seen.
+explain() {
+  local pid age line
+  pid="$(main_pid "$1")"
+  age="$(ps -o etimes= -p "$pid" 2> /dev/null | tr -d ' ')"
+  if [ -n "$age" ] && [ $(($(date +%s) - age)) -lt "$(stat -c %Y "$(config_of "$1")")" ]; then
+    echo "      Its configuration was changed after it started: sudo systemctl restart $1"
+  elif ! connected "$1"; then
+    echo "      It has no connection to the broker."
+  fi
+  line="$(journalctl --quiet --no-pager --output=cat "_PID=$pid" 2> /dev/null | grep broker | tail -n 1)"
+  if [ -n "$line" ]; then echo "      Its journal says: $line"; fi
+}
+refused=()
 for service in "${services[@]}"; do
-  check "$service is online at the broker" wait_for 10 online "$service"
+  if login_works "$service"; then
+    login="${login:-$private/$service}"
+  else
+    fail "$service cannot log in: $answer"
+    refused+=("$service")
+  fi
 done
-if [ -n "$(inventory_blocks)" ]; then
+for service in "${services[@]}"; do
+  if [[ " ${refused[*]-} " == *" $service "* ]]; then
+    continue
+  elif wait_for 10 online "$service"; then
+    ok "$service is online at the broker"
+  else
+    fail "$service is not online at the broker"
+    explain "$service"
+  fi
+done
+if [ -z "$login" ]; then
+  echo "skip: the inventory cannot be read without a login"
+elif [ -n "$(inventory_blocks)" ]; then
   ok "the Validator has published its inventory of credential blocks"
 else
   fail "the Validator has not published an inventory"
@@ -169,7 +229,10 @@ stored_blocks() {
   (cd "$(field opengate-validator 'c["data_dir"]')" && sha256sum block-*.bin) 2> /dev/null
 }
 
-if $restart_test; then
+if $restart_test && [ "$failures" -ne 0 ]; then
+  echo "== Restart test"
+  echo "skip: it needs an installation that passes the checks above"
+elif $restart_test; then
   echo "== Restart test"
   blocks="$(stored_blocks)"
   if [ -n "$blocks" ]; then
@@ -213,6 +276,7 @@ if $restart_test; then
   fi
 
   # Without the Validator, which would publish its inventory again.
+  validator_stopped=true
   systemctl stop opengate-validator
   systemctl restart mosquitto
   if [ -n "$before" ] && [ "$(inventory_blocks)" = "$before" ]; then
@@ -221,6 +285,7 @@ if $restart_test; then
     fail "the retained inventory is missing or different after a restart of the broker"
   fi
   systemctl start opengate-validator
+  validator_stopped=false
   for service in "${services[@]}"; do
     check "$service is online at the end" wait_for 60 online "$service"
   done
