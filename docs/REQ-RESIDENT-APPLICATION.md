@@ -1,55 +1,56 @@
-# Resident application and HOA administration website
+# HOA administration and member website
 
-**Proposed post-v1 requirements, draft 0.1.** This is a management website with an installable resident Progressive Web App (PWA). The existing ESP32 provisioning pages remain local equipment controls. No changes to the [original plan](IMPLEMENTATION-PLAN.md) are required.
+**Proposed post-v1 requirements, draft 0.2.** Follow the [two-phase plan](REQ-CREDENTIAL-MANAGEMENT.md). Deliver a responsive HTTPS website for desktop and mobile. Installation as a PWA is optional. Neither release requires a native app.
 
-## 1. Users and navigation
+## 1. Phase 1 screens
 
-Serve a responsive HTTPS site. Support ordinary browsers without installation, a home-screen launch with a web app manifest and a standalone display mode, and a public visitor page. A visitor needs no OpenGate login. Residents and HOA administrators sign in under the [membership and session rules](REQ-CREDENTIAL-MANAGEMENT.md). Display the active site, role and area prominently. If multiple memberships exist, require explicit selection before a write.
+- **Sign in.** Identify the active site and member, offer authorized site switching and logout. Recheck membership server-side on every operation. Require administrator MFA. Follow the [account rules](REQ-CREDENTIAL-MANAGEMENT.md).
+- **My codes.** List only the signed-in member's assigned, non-revoked PINs, grouped by site and gate. Display gate label, masked PIN, distribution status and last confirmation time. Reveal on an explicit action. Preserve leading zeros. Show a separate instruction to press `#` for 4–5 digits and to enter six digits without a terminator. Provide clear empty, pending and unavailable states. Members have no write controls.
+- **Administration.** Within the selected site, find a household and member, maintain memberships and allowed gates, and inspect masked assignments. Issue, import, explicitly reveal, replace or revoke a code. Confirm the owner and gate before changes. Show pending, confirmed, failed and stale distribution information separately from the website record. Warn about unconfirmed removals. Provide a credential-free change history.
+- Keep all visitor, invitation, QR and Wallet controls and endpoints out of Phase 1. Never expose MQTT or a remote open action.
 
-| View | Required actions |
+## 2. Phase 1 API
+
+All paths are relative to `/api/v1`. Use opaque IDs and JSON. Require server-side authorization independent of UI visibility. Scope admin routes to sites the administrator manages. Derive the member from the session for all personal views.
+
+| Method and route | Behavior |
 | --- | --- |
-| My access | Show the signed-in resident's own credentials by gate, masked initially. Reveal a code or QR deliberately, show validity and offer eligible Wallet passes. |
-| Visitor passes | Create a pass, filter by status, view the private label and validity, see gate confirmation, share or replace an invitation, revoke and confirm the result. |
-| HOA administration | Invite, suspend and restore residents, assign households and gate areas, set visitor limits, issue or replace resident codes and revoke access. Show the impact of suspension before applying it. |
-| Gate synchronization | Show desired and last confirmed revisions, confirmation age and failures per area. Distinguish pending removal from confirmed removal. Offer a retry of the same change. |
-| History | Show authorized administrative changes by time, actor, household and outcome. Display credential-free gate decisions only when an approved feed exists. Distinguish acceptance from gate movement. |
+| `GET /me` | Active memberships, roles and allowed areas. No codes. |
+| `GET /me/codes` | Only the caller's masked assignments and distribution state. |
+| `POST /me/codes/{id}/reveal` | Recheck site, ownership, membership and current assignment. Audit and return exact digits with caching disabled. |
+| `GET /admin/sites/{site}/memberships` | Paginated household and membership search. |
+| `POST /admin/sites/{site}/memberships` | Bind a verified account to a household, role and allowed areas. |
+| `PATCH /admin/sites/{site}/memberships/{id}` | Update scope, role or enabled state. Recheck privileges and handle loss of scope. |
+| `GET /admin/sites/{site}/codes` | Filter by owner, area or state. Return masked assignments, revisions and installation history. |
+| `POST /admin/sites/{site}/codes` | Supply owner membership and allowed area. Generate six digits, or validate an explicit imported string. Return ID, revision and distribution state. |
+| `POST /admin/sites/{site}/codes/{id}/reveal` | Reauthorize and audit an explicit administrator reveal. |
+| `POST /admin/sites/{site}/codes/{id}/replace` | Retire the old assignment and create a replacement for the same member and gate atomically. Track the change until confirmed. |
+| `POST /admin/sites/{site}/codes/{id}/revoke` | Hide the PIN immediately and request removal. Keep removal status visible to administrators. |
+| `GET /admin/sites/{site}/audit` | Paginated administrative history without credentials. |
 
-Keep credential values out of lists, URLs and notifications. Never offer an actuator control. Give all controls accessible labels, support keyboard navigation, announce errors and use text alongside color. Make the QR and numeric fallback easy to enlarge on a narrow screen.
+Use integer UTC epoch milliseconds for API timestamps. Require a revision on updates and an idempotency key for mutations. Commit the outcome with the change. Reauthorize retries and return the same operation identity for the same actor, scope, key and body. Reject mismatched bodies and stale revisions with 409. Return 401 for missing authentication, 403 for denied operations, 404 for inaccessible objects, 422 for invalid fields and 429 for throttling. Keep errors credential-free.
 
-## 2. Resident workflow
+## 3. Phase 1 acceptance
 
-1. Choose **Create visitor pass**. Select an allowed area, optional private label and validity window. Show the site time zone, effective limits and a summary before confirmation.
-2. Submit once with a unique operation key. Display pending installation and allow the user to leave and return. Do not enable sharing until the [visitor lifecycle](REQ-VISITOR-PASS.md) permits it. Show a clear recovery action on failure.
-3. Prepare a link through an explicit action, then offer **Share** on a user gesture. Use the device share sheet where supported. Provide **Copy link** and selectable text as fallbacks. Let the resident choose Messages, email or another target. The first release has no SMS gateway or required address book access.
-4. Suggest “Your visitor pass for Main Gate is ready. Open this link and save the pass before you travel.” Append the invitation URL. Do not include the code, private label, home address or provider signing link. Cancelling the share sheet changes no permissions. Never claim delivery based on opening it.
-5. Offer **Revoke pass** separately from **Replace invitation link**. Explain what happens to screenshots and saved passes. Confirm the area and expiration before revocation and show gate synchronization progress.
+Cache only versioned public application assets. Exclude protected API responses, codes and account data from persistent browser caches. Mask secrets on backgrounding and clear private views on logout or account change. Recheck permission before redisplay. Offline, show a clear status. Never queue an administrative change offline.
 
-## 3. Visitor page
+Test desktop, narrow mobile screens, keyboard navigation, interrupted requests, expired sessions, Back navigation after logout and account switching on one device. Verify direct API isolation between two members of one household and another site. Test every member write attempt, removal of an administrator's privileges and duplicate submissions. Complete issue → reveal → replace → revoke with a simulated distribution adapter and no Phase 2 dependencies.
 
-Use the [invitation exchange](REQ-VISITOR-PASS.md) before disclosing any pass-specific data. Show the public HOA and entrance names, validity in local time with zone, QR with a clear border, exact keypad digits and instructions, optional directions and [Wallet buttons](REQ-WALLET-INTEGRATION.md). For a six-digit code, enter all six digits without a trailing `#`. For an eligible shorter resident code, follow the [keypad rules](REQ-KEYPAD-ESP32.md).
+## 4. Phase 2 visitor experience and API
 
-Render QR locally from the code without sending it to an external image service. If rendering fails, keep the numeric fallback. Explain how to open Wallet manually and advise visitors to save before traveling. Location permission is never a condition for displaying a pass. Offer a safe unavailable page with instructions to contact the host.
+Add **Visitor passes** for eligible members. Choose all permitted gates in the HOA or one gate, start and end to the second in site time, and an optional private label. Require site-wide permission for all gates. Show the authorized scope, time zone, status and consequences of sharing or revoking. Follow the [visitor lifecycle](REQ-VISITOR-PASS.md).
 
-## 4. Application interface
+Offer the system share sheet with SMS where available and an explicit copy-link alternative. Share only the invitation URL. Handle cancellation and unavailable APIs. A visitor opens the page without a resident account, installation or location permission. Show public gate labels, validity, instructions and the [V3-Q QR](REQ-SIGNED-QR-CREDENTIAL.md). Render locally without a third-party image service. Offer supported [Wallet actions](REQ-WALLET-INTEGRATION.md) and, only if enabled, an explicit request for a fallback PIN. Never allocate one on a page load.
 
-The following operations define the minimum behavior for the proposed API. All authenticated operations check membership, scope and permissions server-side. Use opaque IDs. Do not trust selected roles or household IDs from the client.
-
-| Operation | Inputs and result |
+| Method and route | Behavior |
 | --- | --- |
-| `GET /api/v1/me` | Authorized memberships, allowed areas and effective policy. No codes. |
-| `GET /api/v1/passes` | Scoped, paginated list of pass IDs, labels, validity and confirmation status. No bearer links. |
-| `POST /api/v1/passes` | Area, optional label, `valid_from`, `valid_until`. Return created pass ID, status and revision. |
-| `POST /api/v1/passes/{id}/reveal` | Recheck permission and eligibility. Return exact digits and display fields with caching disabled. |
-| `POST /api/v1/passes/{id}/invitations` | Visitor passes only. Create or explicitly replace the current link. Return the new URL once. |
-| `POST /api/v1/passes/{id}/revoke` | Return terminal lifecycle status and separate installation state. |
-| `POST /api/v1/visitor/exchange` | Exchange invitation token in the request body for a single-pass session. |
-| `GET /api/v1/visitor/pass` | Return the eligible guest presentation and its opaque pass ID for Wallet requests. |
-| `POST /api/v1/passes/{id}/wallet/{provider}` | Check signed-in owner or matching guest session. Return an Apple pass or Google save action. |
+| `GET /passes` | Scoped list of visitor passes with label, window and status. No bearer links. |
+| `POST /passes` | Gate scope, optional label, `valid_from` and `expires_at` in milliseconds divisible by 1000. Return pass ID, status and revision. |
+| `POST /passes/{id}/invitations` | Create or explicitly replace the link. Return it once. A lost response requires explicit replacement. |
+| `POST /passes/{id}/revoke` | Stop further distribution and report the residual validity of saved copies. |
+| `POST /visitor/exchange` | Exchange a token in the request body for a pass-scoped session. |
+| `GET /visitor/pass` | Return eligible presentation, exact signed token and opaque ID only for the current guest session. |
+| `POST /visitor/fallback` | Optional online request for a PIN for one authorized gate. |
+| `POST /passes/{id}/wallet/{provider}` | Check owner or matching guest session and eligibility before issuing a provider response. |
 
-For administrative operations apply the same validation, audit and error conventions. Specify exact administrative routes and schemas before backend coding. Use JSON and UTC epoch milliseconds, except for binary downloads. Require an idempotency key for creates and changes. Persist the operation outcome with the change. Replaying the same key and body in the same account scope returns the same operation identity. Reject a conflicting body with HTTP 409. If an invitation response is lost, report that the link was created and offer explicit replacement, since its token cannot be recovered. Reject stale edits by revision. Use 401 for sign-in required, 403 for denied operations, 404 for inaccessible objects, 422 for invalid fields and 429 for throttling. Keep errors credential-free.
-
-## 5. Connectivity and acceptance
-
-Cache only versioned public application assets. Exclude protected API responses, invitations, codes, QR images, signed passes and account data from persistent browser caches. Mask secrets on backgrounding and clear private views on logout or account change. Recheck permission before redisplay. Offline, show a clear status and directions to an already saved Wallet pass. Never queue an administrative change offline.
-
-Test the browser and installed PWA on iPhone and Android, plus desktop administration. Exercise keyboard-only navigation, a narrow screen, unavailable sharing and clipboard APIs, cancelled sharing, interrupted requests and expired sessions. Verify role isolation with direct API calls, a user switch on a shared phone, and the browser Back button. Check that the service worker cannot replay a prior visitor's response. Verify no automatic app installation, location prompt or login is needed to show the visitor QR.
+Exclude invitations, QR text, images and passes from service-worker caches and telemetry. Test scheduled, expired and revoked links, cancelled sharing, failed rendering and expired guest sessions. Offline, direct visitors to an already saved pass. Confirm no earlier visitor's response can be replayed by the service worker.
