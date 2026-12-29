@@ -81,8 +81,7 @@ start() {
   echo "$port" > "$dir/port"
 
   # Production settings with the test's listener, files and log.
-  sed -e '/^listener 1883 192\.168\.50\.10$/d' \
-      -e "s|^listener 1883 127\\.0\\.0\\.1\$|listener $port 127.0.0.1|" \
+  sed -e "s|^listener 1883 0\\.0\\.0\\.0\$|listener $port 127.0.0.1|" \
       -e "s|^password_file .*|password_file $dir/passwd|" \
       -e "s|^persistence_location .*|persistence_location $dir/state/|" \
       -e "s|^log_dest syslog\$|log_dest file $dir/mosquitto.log|" \

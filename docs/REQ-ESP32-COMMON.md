@@ -1,4 +1,4 @@
-# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.9)
+# REQ-ESP32-COMMON.md — Common ESP32 Node Requirements (v1.10)
 
 ## 1\. Purpose & Scope
 
@@ -11,14 +11,15 @@ Per the guiding architecture, these rules are non-blocking and resilient to temp
 ## 2\. Wi-Fi & MQTT Connectivity
 
 * **Transport:** ESP32 nodes communicate with the Raspberry Pi MQTT broker over Wi-Fi, assuming all nodes and the broker reside on the same subnet. The Wi-Fi is a private, dedicated WPA2/WPA3 system network; MQTT runs without TLS on it ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §6).  
-* **Candidate Lists:** Configuration stores an ordered/indexed list of valid **Wi-Fi SSIDs** (with corresponding credentials) and a list of candidate **MQTT broker IP addresses** (with port).  
+* **Candidate Lists:** Configuration stores an ordered/indexed list of valid **Wi-Fi SSIDs** (with corresponding credentials) and a list of candidate **MQTT brokers**, each a host name or an IPv4 address (with port).  
+* **Broker by name:** Normally the list holds the Raspberry Pi's mDNS name, for example `opengate-pi5.local`, so that the Pi needs no fixed address. The node looks the name up again for every connection attempt and never keeps an old address, so it finds the broker again after the Pi's address has changed. The lookup must not hold up the main loop (keys, RF). A name that nothing answers to is a failed attempt like any other: the next candidate is tried, and the Overview says that the name was not found.  
 * **RSSI-Based AP Selection:**  
   * Perform a Wi-Fi scan and rank candidate APs by **strongest RSSI first**.  
   * When multiple APs share the same SSID (multi-AP roaming/mesh), attempt the AP with the strongest RSSI first before falling back.
   * **Roaming:** While associated, re-scan for configured SSIDs every 120 seconds. Switch to another AP (BSSID) of a configured SSID only if its RSSI is at least 10 dB stronger than the current AP. Scan and switch only while the node is operationally idle: never during an active RF sequence (Actuator) or while a submission awaits feedback or a result pattern is showing (Keypad); defer the scan or switch to the next idle moment instead. A switch is a station disconnect and reconnect, so the node's normal disconnect rules apply. These values are fixed v1 behavior, listed in [REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §6.2.
 * **Failure Recovery:**  
   * If AP association/connection fails across the candidate set, the Wi-Fi layer must **restart and re-initialize** (non-blocking backoff \+ clean re-init) rather than hanging indefinitely.  
-  * MQTT reconnection must also be non-blocking and cycle through the configured broker IP list if a host is unreachable.
+  * MQTT reconnection must also be non-blocking and cycle through the configured broker list if a host is unreachable.
   * **Order on a loss:** Before any Wi-Fi, mDNS, OTA or MQTT cleanup starts, the role ends what must not outlive the connection. An active RF sequence is cut first and recorded as interrupted ([REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) §4.3 step 6).
   * **Address change:** If the station gets another IP address while it stays associated, the connections of the old address are lost: apply the node's normal disconnect rules, then register mDNS and open the MQTT session again, once per change and without a restart. RAM state is kept as in §7. A station that is still associated but has no address waits up to 15 seconds for DHCP before it starts a new connection round.
 * **MQTT client library:** espMqttClient, with the required settings and threading rules in [IMPLEMENTATION-PLAN.md](IMPLEMENTATION-PLAN.md) §2 (Arduino MQTT adapter). All nodes use the shared site broker login ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2).
@@ -102,7 +103,7 @@ Per the architecture's testing mandate, the coding agent must implement and run 
 
 * **Unit tests (host-runnable / off-target):**  
   * AP scan ranking/sorting (strongest RSSI first, multi-AP same-SSID ordering, empty/filtered scan results).  
-  * Config schema validation, serialization/persistence round-trips, and MQTT broker IP failover ordering.  
+  * Config schema validation, serialization/persistence round-trips, and MQTT broker failover ordering, by name and by address.  
   * Flash use: only a configuration save (or recovery reset) writes NVS; runtime operation, counters and diagnostics cause no flash writes.  
   * Failure injection: storage read errors in one or both copies, an AP that does not stop (also with overlapping subnets), a failed mDNS registration, an address change with and without a gap, and an OTA request that expires before it is granted. Each must recover without a restart once the cause is gone.  
   * NTP-synchronized wall-clock timestamp formatting and separation of wall-clock and monotonic elapsed-time logic, using injected clocks.  

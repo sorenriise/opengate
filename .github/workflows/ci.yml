@@ -100,7 +100,7 @@ jobs:
       - name: Install the packages the instructions name
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake libmosquitto-dev mosquitto mosquitto-clients
+          sudo apt-get install -y cmake libmosquitto-dev mosquitto mosquitto-clients avahi-daemon
       - name: Build
         run: |
           cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
@@ -117,7 +117,7 @@ jobs:
       - name: Show failure details
         if: failure()
         run: |
-          for unit in mosquitto opengate-logger opengate-validator opengate-code-manager; do
+          for unit in mosquitto avahi-daemon opengate-logger opengate-validator opengate-code-manager; do
             sudo journalctl --no-pager -u "$unit" -n 40 || true
           done
 

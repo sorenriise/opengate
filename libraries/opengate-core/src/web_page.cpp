@@ -527,7 +527,7 @@ function listControl(field, values) {
       row.password = second;
       row.value = () => ({ ssid: first.value, password: second.value === '' ? null : second.value });
     } else {
-      [first, firstLabel] = input('IPv4 address', { type: 'text', inputmode: 'decimal' });
+      [first, firstLabel] = input('Name or IPv4 address', { type: 'text', inputmode: 'url' });
       [second, secondLabel] = input('Port', { type: 'text', inputmode: 'numeric' });
       first.value = item.host || '';
       second.value = item.port === undefined ? '1883' : String(item.port);

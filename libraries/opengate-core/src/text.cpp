@@ -1,5 +1,6 @@
 #include "opengate/text.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
@@ -135,6 +136,20 @@ bool is_hostname(std::string_view text) {
     }
   }
   return true;
+}
+
+bool is_host(std::string_view text) {
+  const bool numeric = text.find_first_not_of("0123456789.") == std::string_view::npos;
+  return numeric ? is_ipv4_address(text) : is_hostname(text);
+}
+
+bool equal_ignoring_case(std::string_view a, std::string_view b) {
+  const auto lower = [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+  };
+  return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) {
+           return lower(x) == lower(y);
+         });
 }
 
 }  // namespace opengate

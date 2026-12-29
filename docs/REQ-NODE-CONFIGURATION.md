@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.12)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.13)
 
 ## 1. Scope
 
@@ -25,8 +25,8 @@ These fields appear in the ESP32 web configuration or the Pi JSON application fi
 | `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
 | `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. Must not be one of the reserved topic-level names `keypad`, `actuator`, `auth`, `audit`, `log`, `gate`, `system`, `qr`, `alpr` or `status` (case-sensitive), so `hoa/gate/<area>/<node_id>/status` never collides with a functional topic. |
 | `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
-| `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"192.168.50.10","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
-| `mqtt_brokers[].host` | IPv4 address string | Installer supplied | `"192.168.50.10"` | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
+| `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"opengate-pi5.local","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
+| `mqtt_brokers[].host` | String: host name or IPv4 address | Installer supplied | ESP32: `"opengate-pi5.local"`; Pi: `"127.0.0.1"` | ESP32: the Pi's mDNS name with `.local`, a DNS name, or an IPv4 address, 1–80 characters; not `localhost` or `127.x.x.x`, which mean the node itself. The name is looked up again for every connection attempt, so the Pi's address may change. Pi services: `localhost` or an IPv4 address; they run on the broker's machine and look up no other names. Names are compared without regard to case. |
 | `mqtt_brokers[].port` | Integer | `1883` | `1883` | TCP port 1–65535. Must match the chosen broker listener. |
 | `mqtt_username` | String | Installer supplied | `"opengate"` | The shared site broker account, the same on every node ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2); printable UTF-8, 1–128 bytes, no control characters. |
 | `mqtt_password` | Secret string | Installer supplied | `"REPLACE_MQTT_PASSWORD"` | Printable UTF-8, 1–128 bytes, no control characters; matches the site broker account; no built-in default. |
@@ -58,9 +58,9 @@ The Validator, stub Code Manager, stub Logger and Mosquitto share the Pi host's 
 
 | OS / deployment parameter | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- |
-| Network interface / IP address | Site-specific | Ethernet, `192.168.50.10` | Wired Ethernet or dedicated system Wi-Fi; address reachable by commissioned nodes and stable/discoverable for broker configuration. Exact Pi LAN address and assignment method are not specified. |
+| Network interface / IP address | Site-specific | Ethernet, DHCP | Wired Ethernet or dedicated system Wi-Fi in the nodes' subnet. The address may be assigned by DHCP and may change, because the nodes use the Pi's name ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Wi-Fi SSID / password | Installer supplied if Wi-Fi | `OpenGate-LAN` / `REPLACE_WIFI_PASSWORD` | Managed by the OS; equivalent to ESP32 site Wi-Fi settings. Not needed if wired. |
-| Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed; not duplicated in application files. |
+| Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed, announced by `avahi-daemon`. The `.local` name is what the installer enters as broker in every ESP32 node; `scripts/check-pi-services.sh` prints it. |
 | NTP server(s) | Site/OS configuration | `pool.ntp.org` | OS-managed time service; synchronized UTC wall clock required for v1. |
 | Config file selection | Per-service installed path (§3.3–3.4, §3.6) | `/etc/opengate/validator.json` | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
 | Service accounts / units | Independent per service | `opengate-validator` / `opengate-validator.service` | systemd; installed accounts and units defined during implementation. |
@@ -136,7 +136,7 @@ The broker is Eclipse Mosquitto, configured separately from OpenGate application
 | --- | --- | --- | --- |
 | MQTT protocol | MQTT 3.1.1 | MQTT 3.1.1 | Agreed v1 protocol for all clients. |
 | Listener TCP port | `1883` | `1883` | Private dedicated system network only; coordinate with clients. |
-| Listener address/interface | Site-specific | `192.168.50.10` | Reachable from commissioned nodes and local Pi services; no public or guest network exposure. |
+| Listener address/interface | `0.0.0.0` | `0.0.0.0` | All IPv4 addresses of the Pi, also after a change; reachable from commissioned nodes and local Pi services. No public or guest network exposure: see the listener's note in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §4. |
 | Anonymous access | Disabled | Disabled | Require authenticated node accounts. |
 | User/password file | Installer supplies the site password | `/etc/mosquitto/passwd` (account `opengate`) | One shared site account; created with `mosquitto_passwd`; readable only by the broker service account; outside version control. |
 | ACL file | None | None | No per-node topic separation in v1; trusted private network ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2). |
@@ -235,7 +235,7 @@ These values are collected from the current behavior/wire requirements for imple
 | Wi-Fi AP selection | Matching APs ranked by strongest RSSI; candidate order breaks ties |
 | Wi-Fi roaming re-scan interval | 120 s while associated, only when operationally idle |
 | Wi-Fi roaming switch threshold | Candidate AP at least 10 dB stronger than the current AP; switch only when operationally idle |
-| MQTT broker selection | Configured candidate order with nonblocking backoff |
+| MQTT broker selection | Configured candidate order with nonblocking backoff; names looked up for every attempt, `.local` by mDNS, IPv4 only. A name that is not found counts as a failed attempt after about 7 s |
 | Configuration landing tab | Overview; Wi-Fi Scan and Configuration also available |
 | Active mode after successful configuration | Station mode; setup AP normally off |
 | Configuration activation | Atomic save, then reboot; runtime state is not preserved |

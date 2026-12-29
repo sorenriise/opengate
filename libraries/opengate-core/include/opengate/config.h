@@ -22,6 +22,8 @@ namespace opengate {
 
 inline constexpr int kConfigSchemaVersion = 1;
 inline constexpr std::uint16_t kDefaultMqttPort = 1883;
+// Eight of them must fit into the stored configuration (config_store.h).
+inline constexpr std::size_t kMaxBrokerHostLength = 80;
 inline constexpr char kDefaultSetupApPassword[] = "12345678";
 
 enum class Role { Keypad, Actuator, Validator, CodeManager, Logger };
@@ -34,7 +36,7 @@ std::optional<Role> role_from_name(std::string_view name);
 enum class Platform { Esp32, Pi };
 
 struct BrokerEndpoint {
-  std::string host;  // IPv4 address
+  std::string host;  // host name, such as opengate-pi5.local, or IPv4 address
   std::uint16_t port = kDefaultMqttPort;
 };
 

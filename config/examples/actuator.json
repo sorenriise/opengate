@@ -4,7 +4,7 @@
   "area": "main",
   "node_id": "actuator-main",
   "client_id": "main-actuator-main",
-  "mqtt_brokers": [{"host": "192.168.50.10", "port": 1883}],
+  "mqtt_brokers": [{"host": "opengate-pi5.local", "port": 1883}],
   "mqtt_username": "opengate",
   "mqtt_password": "REPLACE_MQTT_PASSWORD",
   "wifi_candidates": [{"ssid": "OpenGate-LAN", "password": "REPLACE_WIFI_PASSWORD"}],

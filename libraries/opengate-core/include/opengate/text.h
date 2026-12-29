@@ -22,6 +22,13 @@ bool is_ipv4_address(std::string_view text);
 // hyphens, no label starting or ending with a hyphen, at most 253 characters.
 bool is_hostname(std::string_view text);
 
+// A host name or an IPv4 address. Text made only of digits and dots must be a
+// correct IPv4 address.
+bool is_host(std::string_view text);
+
+// Equal except for the case of ASCII letters, as host names are compared.
+bool equal_ignoring_case(std::string_view a, std::string_view b);
+
 }  // namespace opengate
 
 #endif  // OPENGATE_TEXT_H

@@ -13,6 +13,7 @@
 #define OPENGATE_ARDUINO_ESP_MQTT_TRANSPORT_H
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 
 #include <espMqttClient.h>
@@ -25,18 +26,49 @@
 
 namespace opengate::arduino {
 
+// The library's synchronous client (as `espMqttClient`), but it looks up the
+// broker's name itself. Unlike the framework's lookup, this one
+//  - asks for an IPv4 address only, because the broker has no other;
+//  - says when the name was not found. The framework goes on to connect to
+//    0.0.0.0 then, which ends in a timeout.
+// Names ending in .local are looked up by multicast (mDNS), others by DNS. The
+// lookup runs on the library's task, before every connection, so the broker may
+// get another address. It can take 7 seconds; the main loop does not wait.
+class BrokerClient final : public MqttClientSetup<BrokerClient> {
+ public:
+  // On the ESP32 the library runs its own task, with espMqttClient's defaults.
+  BrokerClient();
+
+  // Whether the last connection attempt ended because nothing answered to the
+  // name. For the library's callbacks.
+  bool name_not_found() const { return connection_.name_not_found; }
+
+ private:
+#if defined(__linux__)
+  using Tcp = espMqttClientInternals::ClientPosix;
+#else
+  using Tcp = espMqttClientInternals::ClientSync;
+#endif
+  struct Connection final : Tcp {
+    using Tcp::connect;
+    bool connect(const char* host, std::uint16_t port) override;
+    bool name_not_found = false;
+  };
+
+  Connection connection_;
+};
+
 class EspMqttTransport final : public MqttTransport {
  public:
-  // Use the synchronous `espMqttClient` class. `client` must outlive the
-  // transport and must not be configured or used by anything else. The
-  // library keeps callbacks and string pointers into the transport: destroy
-  // the transport only once nothing calls client.loop() any more (firmware
-  // keeps both for the life of the program).
+  // `client` must outlive the transport and must not be configured or used by
+  // anything else. The library keeps callbacks and string pointers into the
+  // transport: destroy the transport only once nothing calls client.loop() any
+  // more (firmware keeps both for the life of the program).
   //
   // `drive_loop`: false when the library runs its own task (the ESP32
   // default) or another thread calls client.loop(); true to have this
   // transport call client.loop() from MqttClient::poll().
-  EspMqttTransport(espMqttClient& client, MqttConnectOptions options, bool drive_loop);
+  EspMqttTransport(BrokerClient& client, MqttConnectOptions options, bool drive_loop);
   ~EspMqttTransport() override;
 
   EspMqttTransport(const EspMqttTransport&) = delete;
@@ -51,7 +83,7 @@ class EspMqttTransport final : public MqttTransport {
   void loop() override;
 
  private:
-  espMqttClient& client_;
+  BrokerClient& client_;
   // The library keeps pointers to the client id, login, will and host, so
   // these strings live as long as the transport and never change after the
   // constructor (the host only between connections).

@@ -284,10 +284,32 @@ TEST(Config, BrokerRules) {
       d["mqtt_brokers"].push_back({{"host", "10.0.0." + std::to_string(i)}});
     }
   });
+  // The Pi services run on the broker's machine and look up no names.
   for (const char* bad : {"broker.local", "256.0.0.1", "10.0.0", "", "::1", "10.0.0.01"}) {
     expect_rejected(Role::Validator, "validator", "mqtt_brokers[0].host",
                     [&](Json& d) { d["mqtt_brokers"][0]["host"] = bad; });
   }
+  expect_accepted(Role::Validator, "validator",
+                  [](Json& d) { d["mqtt_brokers"][0]["host"] = "localhost"; });
+  // The boards reach the broker over the network, by its name or its address.
+  const std::string longest = std::string(24, 'a') + "." + std::string(55, 'b');
+  ASSERT_EQ(longest.size(), kMaxBrokerHostLength);
+  for (const std::string& good :
+       std::vector<std::string>{"opengate-pi5.local", "OpenGate-Pi5.local", "broker",
+                                "192.168.50.10", longest}) {
+    expect_accepted(Role::Keypad, "keypad",
+                    [&](Json& d) { d["mqtt_brokers"][0]["host"] = good; });
+  }
+  for (const std::string& bad : std::vector<std::string>{
+           "", "256.0.0.1", "::1", "open gate.local", "opengate_pi5.local", "opengate-pi5.local.",
+           "mqtt://opengate-pi5.local", "opengate-pi5.local:1883", "localhost", "LocalHost",
+           "127.0.0.1", "a" + longest}) {
+    expect_rejected(Role::Keypad, "keypad", "mqtt_brokers[0].host",
+                    [&](Json& d) { d["mqtt_brokers"][0]["host"] = bad; });
+  }
+  expect_rejected(Role::Keypad, "keypad", "mqtt_brokers[1]", [](Json& d) {
+    d["mqtt_brokers"] = {{{"host", "opengate-pi5.local"}}, {{"host", "OpenGate-PI5.local"}}};
+  });
   for (const int bad : {0, -1, 65536}) {
     expect_rejected(Role::Validator, "validator", "mqtt_brokers[0].port",
                     [&](Json& d) { d["mqtt_brokers"][0]["port"] = bad; });
@@ -600,8 +622,8 @@ TEST(Config, PlatformSubsets) {
   // The future Heltec Code Manager: the same role with the ESP32 subset.
   Json heltec = example("code-manager");
   const Json keypad = example("keypad");
-  for (const char* key : {"wifi_candidates", "mdns_name", "ntp_servers", "web_admin_password",
-                          "ota_password", "setup_ap_password"}) {
+  for (const char* key : {"mqtt_brokers", "wifi_candidates", "mdns_name", "ntp_servers",
+                          "web_admin_password", "ota_password", "setup_ap_password"}) {
     heltec[key] = keypad[key];
   }
   const ConfigParseResult result =

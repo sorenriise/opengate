@@ -174,7 +174,7 @@ TEST(Esp32Node, SetupInTheBrowserThenARestartGivesAWorkingNode) {
   const Json overview = f.get("/api/overview");
   EXPECT_EQ(overview["ready"], Json(true)) << to_compact_json(overview);
   EXPECT_EQ(overview["wifi"]["ip"], Json("192.168.50.21"));
-  EXPECT_EQ(overview["broker"]["address"], Json("192.168.50.10:1883"));
+  EXPECT_EQ(overview["broker"]["address"], Json("opengate-pi5.local:1883"));
 }
 
 TEST(Esp32Node, FromBlankFlashToAnOpenGate) {
@@ -568,12 +568,43 @@ TEST(Esp32Node, WalksToTheNextBrokerWhileWifiStays) {
   f.boot();
   f.run(60000);
   ASSERT_GE(f.transport->connects.size(), 2u);
-  EXPECT_EQ(f.transport->connects[0].host, "192.168.50.10");
+  EXPECT_EQ(f.transport->connects[0].host, "opengate-pi5.local");
   EXPECT_EQ(f.transport->connects[1].host, "192.168.50.11");
   EXPECT_EQ(f.node->wifi_mode(), WifiMode::Station) << "a missing broker is no Wi-Fi problem";
   EXPECT_EQ(f.radio.attempts.size(), 1u);
   f.login();
   EXPECT_EQ(f.get("/api/overview")["ready"], Json(false));
+}
+
+TEST(Esp32Node, SaysWhenTheBrokersNameIsNotFound) {
+  Fixture f;
+  Json config = actuator_config();
+  config["mqtt_brokers"] = Json::array({Json{{"host", "opengate-pi5.local"}, {"port", 1883}}});
+  f.flash.slots[0] = encode_config_record(1, to_compact_json(config));
+  f.boot();
+  f.run_until_ready();
+  f.login();
+  EXPECT_EQ(f.get("/api/overview")["broker"]["address"], Json("opengate-pi5.local:1883"));
+
+  f.broker_up = false;
+  f.transport->sink().on_transport_disconnected(f.transport->current_attempt,
+                                                MqttFailure::Network);
+  f.run(1000);
+  ASSERT_EQ(f.transport->connects.back().host, "opengate-pi5.local") << "looked up again";
+  f.transport->sink().on_transport_disconnected(f.transport->current_attempt,
+                                                MqttFailure::NameNotFound);
+  f.run(100);
+  const Json overview = f.get("/api/overview");
+  EXPECT_EQ(overview["broker"]["last_failure"], Json("name_not_found"));
+  EXPECT_NE(to_compact_json(overview["problems"])
+                .find("Nothing in the network answers to the name of the MQTT broker."),
+            std::string::npos)
+      << to_compact_json(overview["problems"]);
+
+  // The Raspberry Pi is back, whatever its address is now.
+  f.broker_up = true;
+  f.run_until_ready();
+  EXPECT_EQ(f.get("/api/overview")["ready"], Json(true));
 }
 
 // --- clock -------------------------------------------------------------------

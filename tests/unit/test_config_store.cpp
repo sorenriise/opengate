@@ -197,7 +197,10 @@ TEST(ConfigStore, TheLargestPossibleConfigurationFits) {
   config.mqtt_brokers.clear();
   config.esp32->wifi_candidates.clear();
   for (int i = 0; i < 8; ++i) {
-    config.mqtt_brokers.push_back(BrokerEndpoint{"192.168.150.10" + std::to_string(i), 65535});
+    config.mqtt_brokers.push_back(BrokerEndpoint{
+        std::string(50, 'b') + "." + std::string(kMaxBrokerHostLength - 52, 'b') +
+            std::to_string(i),
+        65535});
     config.esp32->wifi_candidates.push_back(
         WifiCandidate{std::string(31, '"') + std::to_string(i), std::string(63, '\\')});
   }
@@ -218,15 +221,20 @@ TEST(ConfigStore, TheLargestPossibleConfigurationFits) {
   EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
   EXPECT_EQ(ConfigStore(flash, Role::Actuator).load().state, StoredConfig::State::Valid);
 
-  // Control characters in network names take six bytes each. Even that fits.
+  // Control characters in network names take six bytes each. That is too much
+  // together with eight of the longest broker names: the stored configuration
+  // stays. With names of ordinary length even that fits.
   for (WifiCandidate& candidate : config.esp32->wifi_candidates) {
     candidate.ssid = std::string(31, '\x01') + candidate.ssid.back();
   }
-  EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
-
-  // Should a later version allow more, the stored configuration stays.
-  config.area = std::string(kMaxStoredConfigBytes, 'a');
+  ASSERT_TRUE(validate_node_config(config, Platform::Esp32).empty());
   EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::TooLarge);
+  EXPECT_NE(ConfigStore(flash, Role::Actuator).load().config->esp32->wifi_candidates[0].ssid,
+            config.esp32->wifi_candidates[0].ssid);
+  for (std::size_t i = 0; i < config.mqtt_brokers.size(); ++i) {
+    config.mqtt_brokers[i].host = "opengate-pi" + std::to_string(i) + ".local";
+  }
+  EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
   EXPECT_EQ(ConfigStore(flash, Role::Actuator).load().state, StoredConfig::State::Valid);
 }
 

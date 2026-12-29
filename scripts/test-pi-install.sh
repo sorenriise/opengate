@@ -11,6 +11,7 @@
 #
 # The build directory holds finished programs (cmake --build), by default
 # build/release. Needs the packages of the two READMEs, python3 and iproute2.
+# A network namespace on a virtual cable plays an ESP32 node on the Pi's LAN.
 set -euo pipefail
 
 if [ "${1:-}" != "--throwaway-machine" ] || [ "$(id -u)" -ne 0 ]; then
@@ -31,8 +32,9 @@ password="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
 echo "== Broker (projects/mqtt-broker/README.md)"
 systemctl stop mosquitto
 cp /etc/mosquitto/mosquitto.conf /etc/mosquitto/mosquitto.conf.dist
-sed "s/192\.168\.50\.10/$lan_address/" projects/mqtt-broker/mosquitto.conf.example \
-  > /etc/mosquitto/mosquitto.conf
+# First the variant for a Pi that is in a second network too: bound to addresses.
+sed "s/^listener 1883 0\.0\.0\.0\$/listener 1883 $lan_address\nlistener 1883 127.0.0.1/" \
+  projects/mqtt-broker/mosquitto.conf.example > /etc/mosquitto/mosquitto.conf
 mosquitto_passwd -b -c /etc/mosquitto/passwd opengate "$password"
 chown mosquitto:mosquitto /etc/mosquitto/passwd
 chmod 600 /etc/mosquitto/passwd
@@ -40,7 +42,7 @@ install -D -m 644 config/systemd/mosquitto.service.d/opengate.conf \
   /etc/systemd/system/mosquitto.service.d/opengate.conf
 systemctl daemon-reload
 
-# After a power cut the Pi can be up before its network has an address. The
+# After a power cut the Pi can be up before its network has an address. Such a
 # broker cannot listen yet and must go on trying, also past systemd's usual limit
 # of 5 starts in 10 seconds.
 systemctl enable mosquitto
@@ -62,6 +64,11 @@ if ! systemctl is-active --quiet mosquitto; then
   exit 1
 fi
 echo "ok:   the broker waited 15 s for the LAN address and started"
+ip address delete "$lan_address/32" dev lo
+
+# From here on the file as it is: every address, now or later.
+cp projects/mqtt-broker/mosquitto.conf.example /etc/mosquitto/mosquitto.conf
+systemctl restart mosquitto
 
 echo "== Services (config/README.md)"
 cmake --install "$build" > /dev/null
@@ -130,3 +137,57 @@ systemctl restart opengate-validator
 sleep 3
 scripts/check-pi-services.sh --no-time-check > /dev/null
 echo "ok:   the journal and the check name a refused login and a missing restart"
+
+# A node knows the Pi by its name only. The router may give the Pi another
+# address at any time; the broker must not need a restart for that.
+echo "== The Pi's name and a new address"
+ip netns add node
+ip link add pi0 type veth peer name node0 netns node
+ip link set pi0 up
+ip -n node address add 192.0.2.50/24 dev node0
+ip -n node link set node0 up
+name="$(uname -n)"
+name="${name%%.*}.local"
+node_login="$(mktemp -d)"
+printf '%s\n' "-u opengate" "-P $password" > "$node_login/mosquitto_sub"
+broker_pid="$(systemctl show --property=MainPID --value mosquitto)"
+old=""
+for address in "$lan_address" 192.0.2.77; do
+  [ -z "$old" ] || ip address delete "$old/24" dev pi0
+  ip address add "$address/24" dev pi0
+  old="$address"
+  answered=""
+  for _ in $(seq 10); do  # Avahi announces the address after about a second
+    answered="$(ip netns exec node python3 scripts/mdns_lookup.py "$name" --from 192.0.2.50 \
+      2> /dev/null || true)"
+    [ "$answered" != "$address" ] || break
+    sleep 0.5
+  done
+  if [ "$answered" != "$address" ]; then
+    echo "FAIL: the node finds $name at '$answered' instead of $address" >&2
+    systemctl status --no-pager avahi-daemon >&2 || true
+    exit 1
+  fi
+  XDG_CONFIG_HOME="$node_login" ip netns exec node timeout 6 \
+    mosquitto_sub -h "$answered" -t opengate/check -E -W 4
+  echo "ok:   a node finds $name at $address and logs in to the broker there"
+done
+rm -r "$node_login"
+if [ "$(systemctl show --property=MainPID --value mosquitto)" != "$broker_pid" ]; then
+  echo "FAIL: the broker was restarted" >&2
+  exit 1
+fi
+
+# The check must name what would keep the nodes from finding the broker.
+sed -i "s/^listener 1883 0\.0\.0\.0\$/listener 1883 127.0.0.1/" /etc/mosquitto/mosquitto.conf
+systemctl restart mosquitto
+systemctl stop avahi-daemon.socket avahi-daemon
+sleep 3
+output="$(scripts/check-pi-services.sh --no-time-check || true)"
+expect "FAIL: the broker listens at 127.0.0.1:1883 only" "$output"
+expect "FAIL: avahi-daemon is not running" "$output"
+systemctl start avahi-daemon
+sleep 3
+output="$(scripts/check-pi-services.sh --no-time-check || true)"
+expect "FAIL: $name leads to 192.0.2.77, but no broker answers there" "$output"
+echo "ok:   the check names a broker that listens on one address and a missing name"

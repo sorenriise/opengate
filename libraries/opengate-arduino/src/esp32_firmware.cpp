@@ -1,7 +1,6 @@
 #include "opengate/arduino/esp32_firmware.h"
 
 #include <Arduino.h>
-#include <espMqttClient.h>
 #include <esp_task_wdt.h>
 
 #include "opengate/arduino/build_info.h"
@@ -53,7 +52,7 @@ struct Esp32Firmware::Parts {
   EspNetworkServices network{monotonic_clock};
   OtaUpdater updater;
   EspDevice device;
-  espMqttClient mqtt_library;
+  BrokerClient mqtt_library;
   Esp32Node node;
   HttpServer http;
   std::uint64_t next_http_start_ms = 0;

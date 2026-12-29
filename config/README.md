@@ -34,6 +34,13 @@ listed by field name and rule. Values are never printed, so the output is safe
 to paste into a report. Unknown fields, a wrong role and a missing required
 field are all errors.
 
+## The broker's address
+
+The services run on the same Pi as the broker, so their `mqtt_brokers` stay
+`127.0.0.1` or `localhost`. The ESP32 nodes use the Pi's name instead, for
+example `opengate-pi5.local`; then the Pi needs no fixed address
+([projects/mqtt-broker](../projects/mqtt-broker/README.md)).
+
 ## Install the Logger on the Pi
 
 Install the broker first ([projects/mqtt-broker](../projects/mqtt-broker/README.md)).
@@ -102,8 +109,9 @@ sudo scripts/check-pi-services.sh --restart-test  # also kills and restarts ever
 
 It checks that the broker and the services run and start at boot, that the
 files are private and valid, that the clock is synchronized, that the broker
-refuses a client without the login and that all services are online. The restart
-test interrupts the system for about a minute, and is skipped if one of the
+refuses a client without the login and that all services are online. It also
+prints the name under which the ESP32 nodes reach the broker, after looking it up
+as they do. The restart test interrupts the system for about a minute, and is skipped if one of the
 other checks failed. Repeat the first command after a
 reboot and after a power cut. The steps for the Pi 5 are in the
 [bench guide](../docs/M5-BENCH-GUIDE.md) §3.

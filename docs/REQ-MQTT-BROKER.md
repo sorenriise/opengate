@@ -1,4 +1,4 @@
-# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.3)
+# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.4)
 
 ## 1. Purpose and scope
 
@@ -34,17 +34,18 @@ Run Mosquitto as a systemd system service on the Pi:
 * The OpenGate Pi services (Validator, Code Manager, Logger) are separate systemd units with `After=mosquitto.service network-online.target` and `Wants=mosquitto.service`. Use `Wants`, not `Requires`, so they keep running and reconnect by themselves when the broker restarts.
 * Check status with `systemctl status mosquitto` and logs with `journalctl -u mosquitto`.
 
+**Name instead of a fixed address.** The Pi's LAN address may be assigned by DHCP and may change. The ESP32 nodes find the broker by the Pi's mDNS name, `<host name>.local`, for example `opengate-pi5.local`; the services on the Pi use `127.0.0.1` or `localhost`. Avahi (`avahi-daemon`, part of Raspberry Pi OS) answers for the name. The host name must be unique in the network: on a conflict Avahi calls the Pi `<host name>-2.local`, and the nodes would find the other device. Multicast must reach the Pi from the nodes: the same subnet, and no client isolation in the access point. Where that is impossible, a node's `mqtt_brokers` can hold a fixed address instead of or after the name.
+
 ## 4. Broker configuration
 
-Install the following as the complete broker configuration (replace the distribution's default `/etc/mosquitto/mosquitto.conf`, keeping a backup). Adjust the LAN address to the Pi's actual private address.
+Install the following as the complete broker configuration (replace the distribution's default `/etc/mosquitto/mosquitto.conf`, keeping a backup). It needs no change for a site.
 
 ```conf
 # /etc/mosquitto/mosquitto.conf — OpenGate v1
 per_listener_settings false
 
-# Private system LAN and loopback for the Pi-local services. MQTT 3.1.1 clients.
-listener 1883 192.168.50.10
-listener 1883 127.0.0.1
+# Every IPv4 address the Pi has now or gets later (see below). MQTT 3.1.1 clients.
+listener 1883 0.0.0.0
 
 # One shared site login; no anonymous clients; no ACL file (see §2)
 allow_anonymous false
@@ -67,7 +68,7 @@ log_type notice
 
 | Setting | Value | Reason |
 | --- | --- | --- |
-| Listeners | TCP 1883 on the private LAN address and on `127.0.0.1` | ESP32 nodes connect over the LAN; Pi services may use loopback. Never bind to a public or guest interface. |
+| Listener | TCP 1883 on `0.0.0.0`: all IPv4 addresses of the Pi, loopback included | A listener bound to one address stops being reachable when the address changes, and Mosquitto's `bind_interface` looks up the address only at the start. The broker is therefore reachable from every network the Pi is in, still only with the login. Do not connect the Pi to a public or guest network. If it must be, block port 1883 there with a firewall, or give the Pi a fixed LAN address and use two listeners, one on that address and one on `127.0.0.1`. |
 | `allow_anonymous` | `false` | Every client logs in with the shared site account. |
 | `password_file` | `/etc/mosquitto/passwd` | One account, created with `sudo mosquitto_passwd -c /etc/mosquitto/passwd opengate`. |
 | ACL file | None | No topic separation in v1 (§2). |
@@ -101,5 +102,6 @@ M1 broker tests run against an isolated broker using this configuration with a t
 * anonymous connection refused; wrong password refused; the shared account can publish and subscribe on the v1 topics;
 * a maximum-size compact inventory on a maximum-length topic is accepted; a packet above 4096 bytes disconnects the sender;
 * retained status and inventory survive a broker restart;
+* on the Pi: after a change of the Pi's address a node finds the broker by the Pi's name, without a restart of the broker;
 * on the Pi: the service starts at boot, restarts after being killed, and the OpenGate services reconnect after a broker restart;
 * with the shared adapter integration harness, disconnect a producer before PUBACK and confirm its unacknowledged operational publication is not transmitted on the new connection; reject a publish while disconnected, discard any previous-generation incoming application work, then verify normal fresh traffic after re-subscription.

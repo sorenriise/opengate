@@ -13,6 +13,8 @@ const char* advice(MqttFailure failure) {
     case MqttFailure::Network:
     case MqttFailure::Timeout:
       return "no answer from a broker; check that it is running, and mqtt_brokers";
+    case MqttFailure::NameNotFound:
+      return "the broker's name was not found; check mqtt_brokers";
     case MqttFailure::Refused:
       return "the broker refuses the connection; its log may say why";
     case MqttFailure::None:

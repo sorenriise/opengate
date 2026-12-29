@@ -1,9 +1,39 @@
 #include "opengate/arduino/esp_mqtt_transport.h"
 
+#include <algorithm>
 #include <utility>
+
+#include <netdb.h>
+#include <sys/socket.h>
+
+#if defined(__linux__)
+#include <arpa/inet.h>
+#endif
 
 namespace opengate::arduino {
 namespace {
+
+// The IPv4 address of a name (or of an address) as text; empty if not found.
+std::string look_up(std::string name) {
+  // The ESP32's resolver recognizes .local in lower case only.
+  std::transform(name.begin(), name.end(), name.begin(), [](char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+  });
+  addrinfo wanted{};
+  wanted.ai_family = AF_INET;
+  wanted.ai_socktype = SOCK_STREAM;
+  addrinfo* found = nullptr;
+  if (getaddrinfo(name.c_str(), nullptr, &wanted, &found) != 0 || found == nullptr) {
+    return "";
+  }
+  sockaddr_in address{};
+  std::copy_n(reinterpret_cast<const unsigned char*>(found->ai_addr), sizeof(address),
+              reinterpret_cast<unsigned char*>(&address));
+  freeaddrinfo(found);
+  char text[INET_ADDRSTRLEN] = "";
+  inet_ntop(AF_INET, &address.sin_addr, text, sizeof(text));
+  return address.sin_addr.s_addr == 0 ? "" : text;
+}
 
 MqttFailure failure_from(espMqttClientTypes::DisconnectReason reason) {
   using espMqttClientTypes::DisconnectReason;
@@ -25,7 +55,22 @@ MqttFailure failure_from(espMqttClientTypes::DisconnectReason reason) {
 
 }  // namespace
 
-EspMqttTransport::EspMqttTransport(espMqttClient& client, MqttConnectOptions options,
+BrokerClient::BrokerClient()
+#if defined(__linux__)
+    : MqttClientSetup(espMqttClientTypes::UseInternalTask::NO) {
+#else
+    : MqttClientSetup(espMqttClientTypes::UseInternalTask::YES, /*priority=*/1, /*core=*/1) {
+#endif
+  _transport = &connection_;
+}
+
+bool BrokerClient::Connection::connect(const char* host, std::uint16_t port) {
+  const std::string address = look_up(host);
+  name_not_found = address.empty();
+  return !name_not_found && Tcp::connect(address.c_str(), port);
+}
+
+EspMqttTransport::EspMqttTransport(BrokerClient& client, MqttConnectOptions options,
                                    bool drive_loop)
     : client_(client), options_(std::move(options)), drive_loop_(drive_loop) {
   client_.setClientId(options_.client_id.c_str());
@@ -52,7 +97,9 @@ EspMqttTransport::EspMqttTransport(espMqttClient& client, MqttConnectOptions opt
     // publications and sends them after the next connect.
     client_.clearQueue(true);
     if (MqttTransportSink* sink = sink_.load()) {
-      sink->on_transport_disconnected(attempt_.load(), failure_from(reason));
+      sink->on_transport_disconnected(attempt_.load(), client_.name_not_found()
+                                                           ? MqttFailure::NameNotFound
+                                                           : failure_from(reason));
     }
   });
   client_.onSubscribe([this](uint16_t packet_id,

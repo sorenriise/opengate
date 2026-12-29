@@ -6,8 +6,6 @@
 #include "opengate/topics.h"
 
 #if OPENGATE_HAVE_ESPMQTTCLIENT
-#include <espMqttClient.h>
-
 #include "opengate/arduino/esp_mqtt_transport.h"
 #endif
 
@@ -54,7 +52,7 @@ class EspMqttHarness final : public TransportHarness {
   MqttTransport& transport() override { return *transport_; }
 
  private:
-  espMqttClient client_;
+  arduino::BrokerClient client_;
   std::unique_ptr<arduino::EspMqttTransport> transport_;
   std::atomic<bool> stop_{false};
   std::thread task_;

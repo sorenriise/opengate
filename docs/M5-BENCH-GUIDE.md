@@ -1,4 +1,4 @@
-# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.3)
+# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.4)
 
 These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, the boards and the firmware version.
 
@@ -13,7 +13,7 @@ These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-
 * On the broker machine, a window with everything that is published, including the entered codes. Use it with the test codes only:
 
   ```sh
-  mosquitto_sub -h <broker> -v -t 'hoa/gate/main/#'
+  mosquitto_sub -h localhost -v -t 'hoa/gate/main/#'
   ```
 
   Put `-u opengate` and `-P <password>` on two lines of `~/.config/mosquitto_sub` and of `~/.config/mosquitto_pub` (mode 600), so that the password is not in a command.
@@ -91,11 +91,11 @@ module GND  ── GND of the board             module VCC  ── its own suppl
 
 ## 3. Pi 5
 
-Update the installation as described in [config/README.md](../config/README.md): build, `cmake --install`, and copy the three units again, because they changed. Then, from the repository:
+Update the installation as described in [config/README.md](../config/README.md): build, `cmake --install`, and copy the three units again, because they changed. If the broker's configuration still names the Pi's address, replace its `listener` lines as described in [projects/mqtt-broker](../projects/mqtt-broker/README.md) ("Changing an existing installation"). Then, from the repository:
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
-| 1 | `sudo scripts/check-pi-services.sh` | "All checks passed": broker and services run and start at boot, files are private, the clock is synchronized, the broker refuses a client without the login, all three services are online. If a service "cannot log in", its `mqtt_password` is not the broker's: correct the file it names and restart the service. | |
+| 1 | `sudo scripts/check-pi-services.sh` | "All checks passed": broker and services run and start at boot, files are private, the clock is synchronized, the broker refuses a client without the login, all three services are online, and the name for the boards leads to the broker. **Write this name down**, for example `opengate-pi5.local`. If a service "cannot log in", its `mqtt_password` is not the broker's: correct the file it names and restart the service. | |
 | 2 | `sudo scripts/check-pi-services.sh --restart-test` | "All checks passed" after about a minute: every service and the broker were killed and came back, the credential blocks are unchanged, the retained inventory survived. | |
 | 3 | `sudo reboot`; after two minutes step 1 again. | All checks passed without touching anything. | |
 | 4 | Pull the Pi's plug while it runs, wait ten seconds, plug it in; after two minutes step 1 again. | All checks passed. Note how long the clock took: `journalctl -b -u systemd-timesyncd`. | |
@@ -104,6 +104,8 @@ Update the installation as described in [config/README.md](../config/README.md):
 ## 4. Keypad
 
 **Before you install the M5 firmware**, open the Configuration tab and check the row, column and backlight pins. The M4 firmware ignored them; this one uses them right after its first start.
+
+**After you have installed it**, enter the Pi's name from step 1 as MQTT broker, in place of the address, and save. The M4 firmware accepts addresses only. If you go back to it later, enter the address again first.
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
@@ -118,6 +120,8 @@ Update the installation as described in [config/README.md](../config/README.md):
 | 13 | Load the machine: open the Overview in two browsers, start Wi-Fi scans in the Wi-Fi Scan tab, switch the access point off and on. Meanwhile enter codes. Then read the Overview, section Operation. | No key is lost or doubled. **Longest time between key scans** at most 10 ms, **Key presses lost** 0. **Longest main loop pause** is how late a blink can be: write it down. | |
 | 14 | Switch the access point off for three minutes, press keys, switch it on again. | With the recovery network the light goes off and keys do nothing: out of service. When Wi-Fi is back the light is on, and nothing of what was typed is sent. | |
 | 14a | Give the board another address while it stays connected: on the DHCP server of the test network set the lease time to 2 minutes, restart the board, then reserve a different address for its MAC address (the device ID on the Overview) and wait for the next renewal. Then open the page in a new private window, by the new address and by `http://<mdns_name>.local/`, and enter a test code. | The serial console says that the address has changed, or that Wi-Fi ended and is back. Both addresses open the page. The Overview shows the new address and a **Running for** time that has not started again. The code is answered: the MQTT subscription is back. | |
+| 14b | Give the **Pi** another address: reserve a different one for it on the DHCP server, then pull its network cable for ten seconds (or `sudo reboot`). Touch neither the broker nor the boards. After a minute look at the Overview, enter a test code, and run step 1 again. | The board notices the lost connection within about a minute and connects again, without a restart; the Overview still shows the name. The code is answered. Step 1 shows the new address behind the name. | |
+| 14c | In the Configuration tab enter a broker name that does not exist, such as `nobody.local`. Afterwards enter the right one again. | The Overview says that nothing in the network answers to the name. The page stays quick, and **Longest time between key scans** stays at most 10 ms. | |
 | 15 | Logic analyzer on the four rows, no key pressed. | One row LOW at a time for 2 ms, each every 8 ms; between the pulses the line is open (with the analyzer's input it may float), never driven HIGH. | |
 
 If a key is stuck, or a row is shorted to a column, the Overview says so after a minute.
@@ -131,7 +135,7 @@ If a key is stuck, or a row is shorted to a column, the Overview says so after a
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
 | 16 | Record while you: plug the board in; press RESET; type `restart` and `setup` on the serial console; hold BOOT and press RESET; install a firmware over the network. | The line stays LOW all the time. Note anything longer than 1 µs. | |
-| 17 | Record one sequence. From the repository: `python3 scripts/bench_open_command.py \| mosquitto_pub -h <broker> -q 1 -s -t hoa/gate/main/actuator/cmd/open` | One sequence. `actuator/state` goes `transmitting`, then `idle`; `actuator/result` says `completed`. | |
+| 17 | Record one sequence. From the repository: `python3 scripts/bench_open_command.py \| mosquitto_pub -h localhost -q 1 -s -t hoa/gate/main/actuator/cmd/open` | One sequence. `actuator/state` goes `transmitting`, then `idle`; `actuator/result` says `completed`. | |
 | 18 | Measure the recording, with the default timing. | See the table below. | |
 | 19 | Repeat step 17 ten times while the Overview is open in two browsers and Wi-Fi scans run. | The same times. Each time, compare **Last measured length us** on the Overview with the recording and write down the largest difference. The board measures in an interrupt, which can be late, so its value may be a little higher. A sequence measured 100 ms too long is treated as a fault; a difference of more than a few milliseconds needs a look before that limit can be trusted. | |
 | 20 | Send the same command twice: `python3 scripts/bench_open_command.py > /tmp/c`, then `mosquitto_pub ... -s < /tmp/c` two times within five seconds. | One sequence; the second result is `rejected`, `duplicate`. Sent again after ten seconds: `expired`. | |

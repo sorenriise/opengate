@@ -22,8 +22,9 @@
 namespace opengate {
 
 inline constexpr std::size_t kConfigSlots = 2;
-// Room for the longest allowed names and passwords; both slots together stay
-// inside the 20 KB NVS partition.
+// Room for the longest allowed names and passwords, short of absurd
+// combinations, which are refused. The 20 KB NVS partition holds no more: next
+// to the radio's own data, two records of 6000 bytes could not be rewritten.
 inline constexpr std::size_t kMaxStoredConfigBytes = 5500;
 
 // Two named records in nonvolatile storage (NVS on the ESP32).

@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.12)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.13)
 
 ## 1. First implementation and future target
 
@@ -251,6 +251,7 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
   * **Recovery of the common platform.** Added after a review: a recovery access point that does not stop, storage that cannot be read, an update request that expires, a failed mDNS registration and an address change while associated are each handled without a restart ([REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–5). One limit remains outside our code: if the chip's storage partition itself has no usable structure, the Arduino core erases it before our firmware starts, and the device then really is empty.
   * **Restart and crash.** Before a planned restart the pin is LOW. A crash or watchdog reset drives it LOW before the crash report is printed. Nothing is resumed. While the chip starts, and on a board without a valid configuration, the pin is not driven; the external pull-down resistor on DATA keeps it LOW and is required ([M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2).
   * **Limits.** `tx_gpio` only on pins that nothing pulls or drives HIGH while the chip starts; a sequence of at most 1.5 s, so that every valid configuration fits into the pulse memory ([REQ-NODE-CONFIGURATION.md](REQ-NODE-CONFIGURATION.md) §6.2).
+  * **Broker by name.** Requested after the first bench tests: the nodes reach the broker by the Pi's mDNS name, and the broker listens on all addresses, so no address is fixed. The lookup is the network stack's one-shot multicast query, on the MQTT library's own task (`BrokerClient` in `opengate/arduino/esp_mqtt_transport.h`). The framework's lookup was replaced because it hides a missing name behind a timeout.
   * **Overview.** Counters for entries, keys, transmissions and faults, the longest time between key scans, the longest pause of the main loop, and the measured length of the last sequence. Never which keys were pressed.
   * **Pi services.** `scripts/check-pi-services.sh` checks an installation and, on request, kills and restarts everything. CI runs the documented installation under systemd on Linux arm64 (`scripts/test-pi-install.sh`). This showed that a service with an invalid configuration was restarted forever; the units no longer check it in `ExecStartPre`, where systemd ignores the exit status that prevents a restart.
 * Wiring, electrical checks and the tests for the exit are in [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md). **They have not been done yet.**

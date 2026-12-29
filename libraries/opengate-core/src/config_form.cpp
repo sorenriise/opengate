@@ -29,8 +29,10 @@ const ConfigField kCommonFields[] = {
      "equals."},
 
     {"mqtt_brokers", "MQTT broker", "Broker addresses", FieldKind::Brokers, false, nullptr,
-     "192.168.50.10",
-     "1-8 IPv4 addresses of the site's broker, tried in this order. The default port is 1883."},
+     "opengate-pi5.local",
+     "1-8 names or IPv4 addresses of the site's broker, tried in this order. The name of the "
+     "Raspberry Pi with .local at the end keeps working when its address changes. The default "
+     "port is 1883."},
     {"mqtt_username", "MQTT broker", "User name", FieldKind::Text, false, nullptr, "opengate",
      "The shared site login."},
     {"mqtt_password", "MQTT broker", "Password", FieldKind::Password, true, nullptr, "",

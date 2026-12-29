@@ -37,7 +37,7 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Run this with sudo: it reads the services' configuration." >&2
   exit 2
 fi
-for tool in systemctl journalctl timedatectl mosquitto_sub python3 sha256sum ss ps; do
+for tool in systemctl journalctl timedatectl mosquitto_sub python3 sha256sum ss ps ip; do
   if ! command -v "$tool" > /dev/null; then
     echo "'$tool' is not installed" >&2
     exit 2
@@ -159,8 +159,12 @@ EOF
 }
 host="$(field opengate-validator 'c["mqtt_brokers"][0]["host"]')"
 port="$(field opengate-validator 'c["mqtt_brokers"][0].get("port", 1883)')"
-answer="$(XDG_CONFIG_HOME=/nonexistent HOME=/nonexistent timeout 6 \
-  mosquitto_sub -h "$host" -p "$port" -t 'hoa/#' -C 1 -W 2 2>&1)"
+# What a client without the login is told at this address.
+knock() {
+  XDG_CONFIG_HOME=/nonexistent HOME=/nonexistent timeout 6 \
+    mosquitto_sub -h "$1" -p "$port" -t 'hoa/#' -C 1 -W 2 2>&1
+}
+answer="$(knock "$host")"
 if [[ "${answer,,}" == *"not authori"* ]]; then
   ok "the broker refuses a client without the login"
 elif [[ "$answer" == "Error: "* ]]; then
@@ -223,6 +227,47 @@ elif [ -n "$(inventory_blocks)" ]; then
   ok "the Validator has published its inventory of credential blocks"
 else
   fail "the Validator has not published an inventory"
+fi
+
+# The ESP32 nodes find the broker by this Pi's mDNS name, so that its address may
+# change. Avahi answers for the name; `ps` shows the one it really uses.
+echo "== The broker's name for the ESP32 nodes"
+listening="$(ss -Hltn "( sport = :$port )" | awk '{print $4}' | sort | tr '\n' ' ')"
+if [[ " $listening" == *" 0.0.0.0:$port "* || " $listening" == *" *:$port "* ]]; then
+  ok "the broker listens on every address of this Pi"
+else
+  fail "the broker listens at ${listening:-no address }only, so the nodes lose it when the address changes"
+  echo "      In /etc/mosquitto/mosquitto.conf replace the 'listener' lines by: listener $port 0.0.0.0"
+  echo "      Then: sudo systemctl restart mosquitto"
+fi
+name="$(ps -C avahi-daemon -o args= | sed -n 's/.*\[\(.*\.local\)\].*/\1/p' | head -n 1)"
+expected="$(uname -n)"
+expected="${expected%%.*}"
+if [ -z "$name" ]; then
+  fail "avahi-daemon is not running, so this Pi has no .local name: sudo apt install avahi-daemon"
+elif [[ "${name,,}" =~ ^"${expected,,}"-[0-9]+\.local$ ]]; then
+  fail "another device is called $expected.local, so this Pi is $name for now"
+  echo "      Give one of them another name (sudo raspi-config, System Options, Hostname) and restart it."
+else
+  # Ask in every network of this Pi as a node does, then try what was answered.
+  found=""
+  while read -r address; do
+    while read -r answered; do
+      [[ " $found " == *" $answered "* ]] || found="$found $answered"
+    done < <(python3 "$(dirname "${BASH_SOURCE[0]}")/mdns_lookup.py" "$name" --from "$address" \
+      2> /dev/null)
+  done < <(ip -4 -o address show up scope global | awk '{split($4, a, "/"); print a[1]}')
+  if [ -z "$found" ]; then
+    fail "nothing answers to the name $name in the network"
+  fi
+  for address in $found; do
+    answer="$(knock "$address")"
+    if [[ "${answer,,}" == *"not authori"* ]]; then
+      ok "$name leads to the broker (at $address now): enter this name in the nodes"
+    else
+      fail "$name leads to $address, but no broker answers there (${answer:-timeout})"
+    fi
+  done
 fi
 
 stored_blocks() {

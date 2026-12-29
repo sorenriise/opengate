@@ -52,6 +52,17 @@ std::string setup_reason(StoredConfig::State state) {
   return "";
 }
 
+const char* broker_problem(MqttFailure failure) {
+  switch (failure) {
+    case MqttFailure::NotAuthorized:
+      return "The MQTT broker refused the user name or password.";
+    case MqttFailure::NameNotFound:
+      return "Nothing in the network answers to the name of the MQTT broker.";
+    default:
+      return "Not connected to the MQTT broker.";
+  }
+}
+
 }  // namespace
 
 Esp32Node::Esp32Node(Esp32Platform platform, NodeIdentity identity, NodeRole& role,
@@ -444,9 +455,7 @@ std::vector<std::string> Esp32Node::problems() {
   if (operational_ && network_up_) {
     const MqttStatus status = mqtt_->status();
     if (!status.connected) {
-      out.emplace_back(status.last_failure == MqttFailure::NotAuthorized
-                           ? "The MQTT broker refused the user name or password."
-                           : "Not connected to the MQTT broker.");
+      out.emplace_back(broker_problem(status.last_failure));
     } else if (status.subscriptions_refused > 0) {
       out.emplace_back("The MQTT broker refused a subscription.");
     } else if (!status.subscriptions_active) {

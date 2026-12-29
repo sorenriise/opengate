@@ -56,6 +56,8 @@ const char* mqtt_failure_name(MqttFailure failure) {
       return "timeout";
     case MqttFailure::Subscribe:
       return "subscribe";
+    case MqttFailure::NameNotFound:
+      return "name_not_found";
   }
   return "unknown";
 }
