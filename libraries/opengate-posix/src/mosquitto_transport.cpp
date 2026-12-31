@@ -11,6 +11,8 @@
 #include <mosquitto.h>
 #include <poll.h>
 
+#include "opengate/text.h"
+
 namespace opengate::posix {
 namespace {
 
@@ -193,9 +195,14 @@ bool MosquittoTransport::begin_connect(const BrokerEndpoint& broker, std::uint32
   // the main loop queues a packet.
   ok = ok && mosquitto_threaded_set(client, true) == MOSQ_ERR_SUCCESS;
 
+  // The broker listens on IPv4 only, but `localhost` is usually ::1 as well, and
+  // libmosquitto does not go on to the second address of a name.
+  const std::string host =
+      equal_ignoring_case(broker.host, "localhost") ? "127.0.0.1" : broker.host;
+
   // libmosquitto refuses a keepalive of 1 to 4 seconds.
   const int keepalive = options_.keepalive_s < 5 ? 5 : options_.keepalive_s;
-  ok = ok && mosquitto_connect_async(client, broker.host.c_str(), broker.port, keepalive) ==
+  ok = ok && mosquitto_connect_async(client, host.c_str(), broker.port, keepalive) ==
                  MOSQ_ERR_SUCCESS;
   if (!ok) {
     mosquitto_destroy(client);

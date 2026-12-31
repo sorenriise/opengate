@@ -27,6 +27,7 @@ class EspWifiRadio final : public WifiRadio {
   StationLink link() override;
   bool start_ap(const std::string& ssid, const std::string& password) override;
   void stop_ap() override;
+  bool ap_active() override;
   void restart() override;
 
  private:

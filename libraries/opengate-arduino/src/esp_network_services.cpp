@@ -4,6 +4,7 @@
 #include <ESPmDNS.h>
 #include <esp_sntp.h>
 #include <esp_timer.h>
+#include <mdns.h>
 
 #include <atomic>
 
@@ -30,13 +31,17 @@ void on_time_sync(timeval*) {
 
 }  // namespace
 
-void EspNetworkServices::start(const NodeConfig& config) {
+bool EspNetworkServices::announce(const NodeConfig& config) {
   MDNS.end();
-  if (MDNS.begin(config.esp32->mdns_name.c_str())) {
-    MDNS.addService("http", "tcp", 80);
-    MDNS.enableArduino(kOtaPort, /*auth=*/true);
+  if (!MDNS.begin(config.esp32->mdns_name.c_str())) {
+    return false;
   }
+  const bool http = MDNS.addService("http", "tcp", 80);
+  MDNS.enableArduino(kOtaPort, /*auth=*/true);  // does not say whether it worked
+  return http && mdns_service_exists("_arduino", "_tcp", nullptr);
+}
 
+void EspNetworkServices::start_time_sync(const NodeConfig& config) {
   // Also after a reconnection: asks for the time at once.
   if (ntp_servers_.empty()) {
     ntp_servers_ = config.esp32->ntp_servers;

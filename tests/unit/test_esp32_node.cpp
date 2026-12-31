@@ -1,199 +1,123 @@
 // A whole ESP32 node on simulated hardware (REQ-ESP32-COMMON): provisioning,
 // recovery, clock, firmware update, serial commands and restarts, with the
 // real actuator logic as its role. Restarts keep only what flash keeps.
-#include <fstream>
-#include <memory>
-#include <sstream>
 #include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "esp32_node_fixture.h"
 #include "opengate/gate_messages.h"
-#include "simulated_esp32.h"
 
 namespace {
 
 using namespace opengate;
 using namespace opengate::testing;
 
-constexpr std::int64_t kBuildDate = 1798761600000;  // 2027-01-01 00:00 UTC
-constexpr std::int64_t kNow = kBuildDate + 86400000;
 const char kCommandTopic[] = "hoa/gate/main/actuator/cmd/open";
 const char kStatusTopic[] = "hoa/gate/main/actuator-main/status";
-const char kLogTopic[] = "hoa/gate/main/log/actuator-main";
-const char kAdminPassword[] = "correct horse battery";
 
 Json actuator_config() {
-  std::ifstream in(std::string(OPENGATE_CONFIG_EXAMPLES_DIR) + "/actuator.json",
-                   std::ios::binary);
-  std::ostringstream out;
-  out << in.rdbuf();
-  Json config = parse_json(out.str(), JsonLimits{65536, 16}).value;
-  config["web_admin_password"] = kAdminPassword;
-  config["wifi_candidates"] = Json::array({Json{{"ssid", "Gate"}, {"password", "gate-password"}}});
-  return config;
+  return example_config(Role::Actuator);
 }
 
-struct Fixture {
-  Fixture() { radio.add("Gate", 1, -60, "gate-password"); }
-
-  // Power on: everything in RAM is new, flash and the surroundings stay.
-  void boot(std::optional<std::int64_t> wall_ms = kNow, bool new_firmware = false) {
-    node.reset();
-    transport = nullptr;
-    monotonic.now = 0;
-    wall.now = wall_ms;
-    role = std::make_unique<SimulatedActuatorRole>(monotonic);
-    radio.restart();
-    radio.attempts.clear();
-    network = FakeNetworkServices{};
-    updater = FakeUpdater{};
-    device = FakeDevice{};
-    device.on_trial = new_firmware;
-    cookie.clear();
-    Esp32Platform platform{monotonic, wall, flash, radio, random, network, updater, device,
-                           [this](const MqttConnectOptions&) {
-                             auto made = std::make_unique<FakeTransport>();
-                             transport = made.get();
-                             return made;
-                           }};
-    node = std::make_unique<Esp32Node>(
-        std::move(platform), NodeIdentity{"A1B2C3D4E5F6", "1.2.3", kBuildDate, "power_on"},
-        *role);
-    node->begin();
-  }
-  void boot_configured() {
-    ConfigStore store(flash, Role::Actuator);
-    store.load();
-    const ConfigParseResult parsed =
-        parse_node_config(actuator_config(), Role::Actuator, Platform::Esp32);
-    ASSERT_TRUE(parsed.ok());
-    ASSERT_EQ(store.commit(*parsed.config), ConfigStore::CommitResult::Saved);
-    flash.writes = 0;
-    boot();
-  }
-
-  void step() {
-    monotonic.now += 10;
-    if (wall.now) {
-      *wall.now += 10;
-    }
-    node->poll();
-    broker();
-    if (node->wifi_mode() != WifiMode::Station || node->installing() || node->restarting()) {
-      EXPECT_FALSE(role->rf.output_high());
-      EXPECT_NE(role->rf.status(), RfStatus::Transmitting);
-    }
-  }
-  void run(std::uint64_t ms) {
-    for (const std::uint64_t end = monotonic.now + ms; monotonic.now < end;) {
-      step();
-    }
-  }
-  // A broker that accepts every connection and subscription.
-  void broker() {
-    if (transport == nullptr || !broker_up) {
-      return;
-    }
-    if (transport->connects.size() > accepted) {
-      accepted = transport->connects.size();
-      granted = transport->subscriptions.size();
-      transport->sink().on_transport_connected(transport->current_attempt);
-    }
-    for (; granted < transport->subscriptions.size(); ++granted) {
-      transport->sink().on_transport_suback(transport->current_attempt,
-                                            static_cast<std::uint16_t>(granted + 1), 1);
-    }
-  }
-  bool ready() { return node->mqtt() != nullptr && node->mqtt()->status().subscriptions_active; }
-  void run_until_ready() {
-    for (int i = 0; i < 3000 && !ready(); ++i) {
-      step();
-    }
-    ASSERT_TRUE(ready());
-  }
-
+struct Fixture : Esp32NodeFixture<SimulatedActuator> {
   void deliver_open(const std::string& id, std::int64_t age_ms = 100) {
     const OpenCommand open = open_command_for_event(
         KeypadEvent{id, *wall.now - age_ms, "keypad-main", "1882"}, "validator-main");
     transport->deliver(kCommandTopic, *serialize_open_command(open));
   }
-  std::vector<std::string> published(const std::string& topic) const {
+  std::vector<std::string> results() const {  // "status/reason/cmd_id"
     std::vector<std::string> out;
-    for (const FakeTransport::Publication& publication : transport->publications) {
-      if (publication.topic == topic) {
-        out.push_back(publication.payload);
-      }
+    for (const std::string& payload : published("hoa/gate/main/actuator/result")) {
+      const Json result = parse_json(payload).value;
+      out.push_back(*json_string(result["status"]) + "/" + *json_string(result["reason"]) + "/" +
+                    *json_string(result["cmd_id"]));
     }
     return out;
   }
-  std::vector<Json> diagnostics(const std::string& event) const {
-    std::vector<Json> out;
-    for (const std::string& payload : published(kLogTopic)) {
-      const Json object = parse_json(payload).value;
-      if (object["event"] == Json(event)) {
-        out.push_back(object);
-      }
-    }
-    return out;
+  // From now on, whoever cleans up the network, the radio or the MQTT
+  // connection must find the output LOW.
+  void expect_low_before_cleanup() {
+    const auto check = [this] {
+      ++cleanups;
+      EXPECT_FALSE(role->rf.playing());
+      EXPECT_FALSE(role->rf.output_high());
+    };
+    network.on_stop = check;
+    radio.on_use = check;
+    transport->on_abandon = check;
   }
-
-  // A browser on the node's page.
-  HttpResponse request(HttpRequest::Method method, const std::string& path,
-                       const Json& body = Json::object()) {
-    HttpRequest request;
-    request.method = method;
-    request.path = path;
-    request.cookie = cookie;
-    request.csrf_token = token;
-    request.content_type = "application/json";
-    if (method == HttpRequest::Method::Post) {
-      request.body = to_compact_json(body);
-    }
-    HttpResponse response = node->handle_web(request);
-    for (const auto& [name, value] : response.headers) {
-      if (name == "Set-Cookie") {
-        cookie = value.substr(0, value.find(';'));
-        token = *json_string(parse_json(response.body).value["token"]);
-      }
-    }
-    return response;
-  }
-  Json get(const std::string& path) {
-    const HttpResponse response = request(HttpRequest::Method::Get, path);
-    EXPECT_EQ(response.status, 200) << path << response.body;
-    return parse_json(response.body, JsonLimits{65536, 16}).value;
-  }
-  int post(const std::string& path, const Json& body = Json::object()) {
-    return request(HttpRequest::Method::Post, path, body).status;
-  }
-  void login() { ASSERT_EQ(post("/api/login", Json{{"password", kAdminPassword}}), 200); }
-  void type(const std::string& line) {
-    for (const char c : line + "\n") {
-      node->console_input(c);
-    }
-  }
-
-  FakeMonotonicClock monotonic;
-  FakeWallClock wall;
-  SimulatedRadio radio{monotonic};
-  MemoryConfigFlash flash;
-  CountingRandom random;
-  FakeNetworkServices network;
-  FakeUpdater updater;
-  FakeDevice device;
-  FakeTransport* transport = nullptr;
-  std::unique_ptr<SimulatedActuatorRole> role;
-  std::unique_ptr<Esp32Node> node;
-  bool broker_up = true;
-  std::size_t accepted = 0;
-  std::size_t granted = 0;
-  std::string cookie;
-  std::string token;
+  int cleanups = 0;
 };
 
 // --- provisioning ------------------------------------------------------------
+
+TEST(Esp32Node, AConfigurationThatCannotBeReadNeverLooksLikeANewDevice) {
+  Fixture f;
+  f.boot_configured();
+  const auto stored = f.flash.slots;
+  f.flash.failing_reads = {3, 1};  // four attempts in all
+  f.flash.erases = 0;
+  f.boot();
+  EXPECT_EQ(f.node->store().current().state, StoredConfig::State::Unreadable);
+  EXPECT_TRUE(f.device.logged("cannot be read"));
+  int reads = f.flash.reads;
+  f.run(6000);  // tried again after 1 and 3 s
+  EXPECT_EQ(f.flash.reads, reads + 2);
+  EXPECT_EQ(f.node->wifi_mode(), WifiMode::Off);
+  EXPECT_EQ(f.radio.ap_starts, 0) << "no setup with the shared password";
+  EXPECT_TRUE(f.radio.attempts.empty());
+  EXPECT_EQ(f.role->polls, 0);
+  f.role->expect_out_of_service();
+  EXPECT_FALSE(f.updater.enabled);
+
+  // Nor can anybody ask for it, or save something else.
+  f.type("setup");
+  f.type("reset-credentials confirm");
+  f.get("/api/session");
+  EXPECT_EQ(f.get("/api/overview")["configuration"], Json("unreadable"));
+  EXPECT_EQ(f.post("/api/config", Json{{"config", actuator_config()}}), 409);
+  EXPECT_EQ(f.node->wifi_mode(), WifiMode::Off);
+  EXPECT_EQ(f.flash.writes + f.flash.erases, 0);
+  EXPECT_EQ(f.flash.slots, stored);
+
+  f.run_until_ready();  // the storage answers again
+  EXPECT_EQ(f.radio.ap_starts, 0);
+  EXPECT_EQ(f.device.restarts, 0);
+  EXPECT_EQ(f.flash.slots, stored);
+  reads = f.flash.reads;
+  f.deliver_open("cmd-1");
+  f.run(60000);
+  EXPECT_EQ(f.role->rf.schedules.size(), 1u);
+  EXPECT_EQ(f.flash.reads, reads);
+}
+
+TEST(Esp32Node, ABlankDeviceWithAReadErrorStillGetsItsSetup) {
+  Fixture f;
+  f.flash.failing_reads = {1, 0};
+  f.boot(5000);
+  EXPECT_EQ(f.node->wifi_mode(), WifiMode::Off);
+  f.run(1100);
+  EXPECT_EQ(f.node->wifi_mode(), WifiMode::Setup);
+  EXPECT_EQ(f.radio.ap_password, "12345678");
+}
+
+TEST(Esp32Node, AStorageFaultCanBeEndedByARestart) {
+  Fixture f;
+  f.boot_configured();
+  f.flash.failing_reads = {1000, 1000};
+  f.boot();
+  f.run(600000);
+  EXPECT_EQ(f.node->wifi_mode(), WifiMode::Off);
+  EXPECT_LT(f.flash.reads, 40) << "with growing pauses";
+  f.type("restart");
+  f.step();
+  EXPECT_EQ(f.device.restarts, 1);
+  f.flash.failing_reads = {};
+  f.boot();
+  f.run_until_ready();
+}
 
 TEST(Esp32Node, FirstBootOffersSetupAndNothingElse) {
   Fixture f;
@@ -250,7 +174,7 @@ TEST(Esp32Node, SetupInTheBrowserThenARestartGivesAWorkingNode) {
   const Json overview = f.get("/api/overview");
   EXPECT_EQ(overview["ready"], Json(true)) << to_compact_json(overview);
   EXPECT_EQ(overview["wifi"]["ip"], Json("192.168.50.21"));
-  EXPECT_EQ(overview["broker"]["address"], Json("192.168.50.10:1883"));
+  EXPECT_EQ(overview["broker"]["address"], Json("opengate-pi5.local:1883"));
 }
 
 TEST(Esp32Node, FromBlankFlashToAnOpenGate) {
@@ -318,7 +242,7 @@ TEST(Esp32Node, RecoveryStopsOperationAndKeepsWhatIsInMemory) {
 
   const SimulatedRadio::Ap site = *f.radio.find(1);
   f.radio.remove(1);
-  f.run(125000);
+  f.run(125100);
   EXPECT_EQ(f.node->wifi_mode(), WifiMode::Recovery);
   EXPECT_TRUE(f.radio.ap_on);
   EXPECT_FALSE(f.network.running);
@@ -342,28 +266,297 @@ TEST(Esp32Node, RecoveryStopsOperationAndKeepsWhatIsInMemory) {
   EXPECT_EQ(f.diagnostics("boot").size(), 1u);
   EXPECT_EQ(f.flash.writes, 0);
 
-  EXPECT_TRUE(f.role->node->consumed_ids().contains("cmd-1"));
+  EXPECT_TRUE(f.role->node()->consumed_ids().contains("cmd-1"));
 }
 
-TEST(Esp32Node, LosingWifiEndsATransmissionAtOnce) {
+TEST(Esp32Node, ServicesStartOnceTheRecoveryAccessPointIsOff) {
+  for (const char* station_ip : {"192.168.50.21", "192.168.1.77"}) {  // also the same subnet
+    Fixture f;
+    f.radio.station_ip = station_ip;
+    f.boot_configured();
+    const SimulatedRadio::Ap site = *f.radio.find(1);
+    f.radio.remove(1);
+    f.run(125100);
+    ASSERT_EQ(f.node->wifi_mode(), WifiMode::Recovery);
+    f.radio.refuse_ap_stop = true;
+    f.radio.air.push_back(site);
+    while (!f.node->wifi().closing_ap()) {
+      f.step();
+      ASSERT_LT(f.monotonic.now, 300000u);
+    }
+    EXPECT_FALSE(f.device.logged("still on")) << "it may only need a moment";
+    f.run(5000);
+    EXPECT_TRUE(f.device.logged("still on"));
+    EXPECT_TRUE(f.radio.ap_on);
+    EXPECT_FALSE(f.node->wifi().online());
+    EXPECT_EQ(f.transport->connects.size(), 0u);
+    EXPECT_FALSE(f.updater.enabled);
+    EXPECT_FALSE(f.network.running);
+    f.login();
+    EXPECT_NE(to_compact_json(f.get("/api/overview")["problems"]).find("still on"),
+              std::string::npos);
+    f.radio.refuse_ap_stop = false;
+    f.run_until_ready();
+    EXPECT_FALSE(f.radio.ap_on);
+    f.run(60000);
+    EXPECT_EQ(f.network.starts, 1);
+    EXPECT_EQ(f.transport->connects.size(), 1u);
+    EXPECT_TRUE(f.updater.enabled);
+    EXPECT_EQ(f.node->wifi().counters().connections, 1u);
+    EXPECT_EQ(f.device.restarts, 0);
+  }
+}
+
+// Whatever ends the connection, the transmission ends first, counts as cut
+// short and is reported once, and its command never opens again.
+TEST(Esp32Node, LosingTheConnectionEndsATransmissionBeforeAnyCleanup) {
+  enum class Loss { Wifi, Address, Broker };
+  for (const Loss loss : {Loss::Wifi, Loss::Address, Loss::Broker}) {
+    Fixture f;
+    f.boot_configured();
+    f.run_until_ready();
+    f.deliver_open("cmd-1");
+    f.step();
+    f.run(100);
+    ASSERT_TRUE(f.role->rf.playing());
+    f.expect_low_before_cleanup();
+    switch (loss) {
+      case Loss::Wifi:
+        f.radio.remove(1);
+        break;
+      case Loss::Address:
+        f.radio.station_ip = "192.168.50.99";
+        break;
+      case Loss::Broker:
+        f.transport->sink().on_transport_disconnected(f.transport->current_attempt,
+                                                      MqttFailure::Network);
+        break;
+    }
+    f.step();
+    EXPECT_GT(f.cleanups, 0);
+    EXPECT_FALSE(f.role->rf.playing());
+    EXPECT_EQ(f.role->rf.cut_short, 1);
+    f.radio.on_use = nullptr;
+    if (loss == Loss::Wifi) {
+      f.radio.add("Gate", 2, -50, "gate-password");
+    }
+    f.run(10000);
+    ASSERT_TRUE(f.ready());
+    const ActuatorCounters& counters = f.role->node()->counters();
+    EXPECT_EQ(counters.started, 1u);
+    EXPECT_EQ(counters.aborted, 1u);
+    EXPECT_EQ(counters.completed, 0u);
+    EXPECT_EQ(counters.faults, 0u);
+    ASSERT_EQ(f.diagnostics("rf_aborted").size(), 1u);
+    EXPECT_EQ(f.diagnostics("rf_aborted")[0]["details"]["cmd_id"], Json("cmd-1"));
+    EXPECT_TRUE(f.results().empty());
+    f.deliver_open("cmd-1");
+    f.run(1000);
+    EXPECT_EQ(f.role->rf.schedules.size(), 1u) << "neither resumed nor repeated";
+    EXPECT_EQ(f.results(), std::vector<std::string>{"rejected/duplicate/cmd-1"});
+    EXPECT_EQ(f.device.restarts, 0);
+  }
+}
+
+TEST(Esp32Node, GoingOutOfServiceEndsATransmissionBeforeAnyCleanup) {
+  enum class Reason { Setup, Restart, Save };
+  for (const Reason reason : {Reason::Setup, Reason::Restart, Reason::Save}) {
+    Fixture f;
+    f.boot_configured();
+    f.run_until_ready();
+    f.login();
+    f.deliver_open("cmd-1");
+    f.step();
+    ASSERT_TRUE(f.role->rf.playing());
+    f.expect_low_before_cleanup();
+    if (reason == Reason::Save) {
+      Json changed = actuator_config();
+      changed["repeat_count"] = 4;
+      EXPECT_EQ(f.post("/api/config", Json{{"config", changed}}), 200);
+    } else {
+      f.type(reason == Reason::Setup ? "setup" : "restart");
+    }
+    EXPECT_GT(f.cleanups, 0);
+    EXPECT_EQ(f.role->rf.cut_short, 1);
+    EXPECT_EQ(f.role->node()->counters().aborted, 1u);
+    EXPECT_EQ(f.role->node()->counters().completed, 0u);
+    f.run(1000);
+    EXPECT_TRUE(f.results().empty());
+    f.radio.on_use = nullptr;
+    f.network.on_stop = nullptr;
+  }
+}
+
+TEST(Esp32Node, ATransmissionThatWasOverBeforeTheLossStaysCompleted) {
   Fixture f;
   f.boot_configured();
   f.run_until_ready();
   f.deliver_open("cmd-1");
   f.step();
-  f.run(100);
-  ASSERT_EQ(f.role->rf.status(), RfStatus::Transmitting);
+  f.monotonic.now += 340;  // the main loop was busy; then both show at once
   f.radio.remove(1);
   f.step();
-  EXPECT_NE(f.role->rf.status(), RfStatus::Transmitting);
-  EXPECT_EQ(f.role->rf.cut_short, 1);
-  f.radio.add("Gate", 2, -50, "gate-password");
-  f.run(10000);
-  EXPECT_TRUE(f.ready());
-  EXPECT_EQ(f.role->rf.schedules.size(), 1u) << "and it is not resumed";
+  EXPECT_EQ(f.role->rf.cut_short, 0);
+  EXPECT_EQ(f.role->node()->counters().completed, 1u);
+  EXPECT_EQ(f.role->node()->counters().aborted, 0u);
+}
+
+TEST(Esp32Node, ANewAddressRenewsTheServicesOnceAndKeepsWhatIsInMemory) {
+  Fixture f;
+  f.boot_configured();
+  f.run_until_ready();
   f.deliver_open("cmd-1");
   f.run(1000);
-  EXPECT_EQ(f.role->rf.schedules.size(), 1u) << "nor repeated";
+  f.login();
+  ASSERT_EQ(f.results(), std::vector<std::string>{"completed/completed/cmd-1"});
+  ASSERT_EQ(f.transport->connects.size(), 1u);
+  const std::size_t subscriptions = f.transport->subscriptions.size();
+  const std::uint32_t generation = f.node->mqtt()->status().generation;
+
+  f.radio.station_ip = "192.168.50.99";  // associated and with an address all the time
+  f.step();
+  EXPECT_FALSE(f.ready()) << "the old connection is not used any more";
+  EXPECT_TRUE(f.node->wifi().online());
+  f.run(60000);
+  ASSERT_TRUE(f.ready());
+  EXPECT_EQ(f.node->mqtt()->status().generation, generation + 1);
+  EXPECT_EQ(f.transport->connects.size(), 2u);
+  EXPECT_EQ(f.transport->subscriptions.size(), 2 * subscriptions);
+  EXPECT_EQ(f.network.stops, 1);
+  EXPECT_EQ(f.network.starts, 2);
+  EXPECT_EQ(f.network.announcements, 2);
+  EXPECT_EQ(f.network.mdns_name, "actuator-main");
+  EXPECT_TRUE(f.updater.enabled);
+  EXPECT_EQ(f.get("/api/overview")["wifi"]["ip"], Json("192.168.50.99"));
+  EXPECT_EQ(f.get("/api/overview")["ready"], Json(true));
+  EXPECT_EQ(f.node->wifi().counters().losses, 0u);
+  EXPECT_EQ(f.radio.attempts.size(), 1u) << "Wi-Fi itself is left alone";
+  EXPECT_EQ(f.device.restarts, 0);
+
+  EXPECT_TRUE(f.role->node()->consumed_ids().contains("cmd-1"));
+  f.deliver_open("cmd-1");
+  f.run(1000);
+  EXPECT_EQ(f.role->rf.schedules.size(), 1u);
+  f.deliver_open("cmd-2");
+  f.run(1000);
+  EXPECT_EQ(f.role->rf.schedules.size(), 2u);
+
+  // The same with half a second without any address in between.
+  f.radio.find(1)->hands_out_address = false;
+  f.run(500);
+  f.radio.station_ip = "192.168.50.100";
+  f.radio.find(1)->hands_out_address = true;
+  f.run(5000);
+  ASSERT_TRUE(f.ready());
+  EXPECT_EQ(f.transport->connects.size(), 3u);
+  EXPECT_EQ(f.network.starts, 3);
+  EXPECT_EQ(f.network.announcements, 3);
+  EXPECT_EQ(f.radio.attempts.size(), 1u);
+  EXPECT_TRUE(f.role->node()->consumed_ids().contains("cmd-2"));
+}
+
+TEST(Esp32Node, AFailedNameRegistrationIsRepeatedWithoutTouchingAnythingElse) {
+  Fixture f;
+  f.boot_configured();
+  f.network.failing_announcements = 3;
+  f.run_until_ready();
+  f.login();
+  const std::uint64_t since = f.monotonic.now;
+  Json overview = f.get("/api/overview");
+  EXPECT_EQ(overview["ready"], Json(true)) << "the node can do its work";
+  EXPECT_EQ(overview["wifi"]["name"], Json("actuator-main.local"));
+  EXPECT_EQ(overview["wifi"]["name_registered"], Json(false));
+  EXPECT_TRUE(f.device.logged("could not be registered"));
+  EXPECT_EQ(f.network.announcements, 1);
+  f.run(25000);
+  EXPECT_EQ(f.network.announcements, 1);
+  f.run(since + 65000 - f.monotonic.now);
+  EXPECT_EQ(f.network.announcements, 3) << "every 30 seconds";
+  f.run(30000);
+  EXPECT_EQ(f.network.announcements, 4);
+  EXPECT_EQ(f.get("/api/overview")["wifi"]["name_registered"], Json(true));
+  f.run(600000);
+  EXPECT_EQ(f.network.announcements, 4) << "and not again after it worked";
+  EXPECT_EQ(f.network.starts, 1) << "NTP is left alone";
+  EXPECT_EQ(f.transport->connects.size(), 1u);
+
+  // Without a network there is nothing to repeat.
+  f.network.failing_announcements = 1000;
+  f.radio.station_ip = "192.168.50.99";
+  f.run(1000);
+  EXPECT_EQ(f.network.announcements, 5);
+  f.radio.remove(1);
+  f.run(100000);
+  EXPECT_EQ(f.network.announcements, 5);
+}
+
+TEST(Esp32Node, TheNameIsNotRegisteredAgainDuringATransmission) {
+  Fixture f;
+  f.boot_configured();
+  f.network.failing_announcements = 1;
+  while (f.network.announcements == 0) {
+    f.step();
+    ASSERT_LT(f.monotonic.now, 60000u);
+  }
+  f.run(29900);
+  f.deliver_open("cmd-1");  // 330 ms, and the next registration is due in 100 ms
+  f.run(200);
+  EXPECT_TRUE(f.role->rf.playing());
+  EXPECT_EQ(f.network.announcements, 1);
+  f.run(200);
+  EXPECT_FALSE(f.role->rf.playing());
+  EXPECT_EQ(f.network.announcements, 2);
+  EXPECT_EQ(f.role->rf.cut_short, 0);
+}
+
+TEST(Esp32Node, TheOverviewShowsWhatTheTransmitterDid) {
+  Fixture f;
+  f.boot_configured();
+  EXPECT_EQ(f.role->rf.gpio, 1);
+  f.run_until_ready();
+  f.login();
+  Json operation = f.get("/api/overview")["operation"];
+  EXPECT_EQ(operation["configured_length_us"], Json(330000));
+  EXPECT_TRUE(operation["last_measured_length_us"].is_null());
+  f.deliver_open("cmd-1");
+  f.run(1000);
+  f.deliver_open("cmd-1");
+  f.run(1000);
+  operation = f.get("/api/overview")["operation"];
+  EXPECT_EQ(operation["transmissions_started"], Json(1));
+  EXPECT_EQ(operation["completed"], Json(1));
+  EXPECT_EQ(operation["commands_refused"], Json(1));
+  EXPECT_EQ(operation["last_measured_length_us"], Json(330000));
+}
+
+TEST(Esp32Node, ATransmitterFaultStopsTransmittingUntilARestart) {
+  Fixture f;
+  f.boot_configured();
+  f.run_until_ready();
+  f.role->rf.hang = true;
+  f.deliver_open("cmd-1");
+  f.run(1000);
+  EXPECT_FALSE(f.role->rf.playing());
+  f.role->rf.hang = false;
+  f.deliver_open("cmd-2");
+  f.run(1000);
+  EXPECT_EQ(f.role->rf.schedules.size(), 1u);
+  f.login();
+  const Json overview = f.get("/api/overview");
+  EXPECT_EQ(overview["ready"], Json(false));
+  EXPECT_NE(to_compact_json(overview["problems"]).find("did not end in time"), std::string::npos);
+  EXPECT_EQ(overview["operation"]["hardware_faults"], Json(1));
+  EXPECT_EQ(parse_json(f.published("hoa/gate/main/actuator/state").back()).value["state"],
+            Json("fault"));
+
+  f.boot();
+  f.run_until_ready();
+  f.run(2000);
+  f.deliver_open("cmd-3");
+  f.run(1000);
+  EXPECT_EQ(f.role->rf.schedules.size(), 1u);
+  EXPECT_EQ(parse_json(f.published("hoa/gate/main/actuator/state").back()).value["state"],
+            Json("idle"));
 }
 
 TEST(Esp32Node, WalksToTheNextBrokerWhileWifiStays) {
@@ -375,12 +568,43 @@ TEST(Esp32Node, WalksToTheNextBrokerWhileWifiStays) {
   f.boot();
   f.run(60000);
   ASSERT_GE(f.transport->connects.size(), 2u);
-  EXPECT_EQ(f.transport->connects[0].host, "192.168.50.10");
+  EXPECT_EQ(f.transport->connects[0].host, "opengate-pi5.local");
   EXPECT_EQ(f.transport->connects[1].host, "192.168.50.11");
   EXPECT_EQ(f.node->wifi_mode(), WifiMode::Station) << "a missing broker is no Wi-Fi problem";
   EXPECT_EQ(f.radio.attempts.size(), 1u);
   f.login();
   EXPECT_EQ(f.get("/api/overview")["ready"], Json(false));
+}
+
+TEST(Esp32Node, SaysWhenTheBrokersNameIsNotFound) {
+  Fixture f;
+  Json config = actuator_config();
+  config["mqtt_brokers"] = Json::array({Json{{"host", "opengate-pi5.local"}, {"port", 1883}}});
+  f.flash.slots[0] = encode_config_record(1, to_compact_json(config));
+  f.boot();
+  f.run_until_ready();
+  f.login();
+  EXPECT_EQ(f.get("/api/overview")["broker"]["address"], Json("opengate-pi5.local:1883"));
+
+  f.broker_up = false;
+  f.transport->sink().on_transport_disconnected(f.transport->current_attempt,
+                                                MqttFailure::Network);
+  f.run(1000);
+  ASSERT_EQ(f.transport->connects.back().host, "opengate-pi5.local") << "looked up again";
+  f.transport->sink().on_transport_disconnected(f.transport->current_attempt,
+                                                MqttFailure::NameNotFound);
+  f.run(100);
+  const Json overview = f.get("/api/overview");
+  EXPECT_EQ(overview["broker"]["last_failure"], Json("name_not_found"));
+  EXPECT_NE(to_compact_json(overview["problems"])
+                .find("Nothing in the network answers to the name of the MQTT broker."),
+            std::string::npos)
+      << to_compact_json(overview["problems"]);
+
+  // The Raspberry Pi is back, whatever its address is now.
+  f.broker_up = true;
+  f.run_until_ready();
+  EXPECT_EQ(f.get("/api/overview")["ready"], Json(true));
 }
 
 // --- clock -------------------------------------------------------------------
@@ -450,6 +674,33 @@ TEST(Esp32Node, AnUpdateWaitsForTheTransmissionAndEndsOperation) {
   EXPECT_EQ(f.device.restarts, 1);
 }
 
+TEST(Esp32Node, AnUpdateRequestThatExpiresWhileOperationEndsChangesNothing) {
+  Fixture f;
+  f.boot_configured();
+  f.run_until_ready();
+  f.updater.current = FirmwareUpdater::State::Requested;
+  f.updater.expires_before_answer = true;
+  f.step();
+  EXPECT_EQ(f.updater.answers, std::vector<bool>{true});
+  EXPECT_FALSE(f.node->installing());
+  EXPECT_TRUE(f.node->operational());
+  f.run(2000);
+  ASSERT_TRUE(f.ready());
+  EXPECT_EQ(f.device.restarts, 0);
+  EXPECT_TRUE(f.diagnostics("update_failed").empty()) << "nothing was being installed";
+  f.deliver_open("cmd-1");
+  f.run(1000);
+  EXPECT_EQ(f.results(), std::vector<std::string>{"completed/completed/cmd-1"});
+
+  f.updater.current = FirmwareUpdater::State::Requested;  // the next one is on time
+  f.step();
+  EXPECT_TRUE(f.node->installing());
+  EXPECT_EQ(f.updater.current, FirmwareUpdater::State::Installing);
+  f.updater.current = FirmwareUpdater::State::Finished;
+  f.run(2000);
+  EXPECT_EQ(f.device.restarts, 1);
+}
+
 TEST(Esp32Node, AFailedUpdateLeavesTheNodeWorking) {
   Fixture f;
   f.boot_configured();
@@ -503,6 +754,42 @@ TEST(Esp32Node, ANewFirmwareStaysAfterThirtySeconds) {
   EXPECT_EQ(f.device.confirmed, 0) << "an ordinary start has nothing to confirm";
 }
 
+TEST(Esp32Node, ANewFirmwareIsNotConfirmedDuringATransmission) {
+  Fixture f;
+  f.boot_configured();
+  f.boot(kNow, /*new_firmware=*/true);
+  f.run_until_ready();
+  f.run(29900 - f.monotonic.now);
+  f.deliver_open("cmd-1");
+  while (f.device.confirmed == 0) {
+    EXPECT_EQ(f.role->rf.schedules.empty(), f.monotonic.now == 29900);
+    f.step();
+    ASSERT_LT(f.monotonic.now, 40000u);
+  }
+  EXPECT_FALSE(f.role->rf.playing()) << "writing flash would hold up the end's measurement";
+  EXPECT_GE(f.monotonic.now, 30200u);
+  EXPECT_EQ(f.role->rf.cut_short, 0);
+}
+
+TEST(Esp32Node, ANewFirmwareThatCannotReadTheConfigurationIsRejected) {
+  Fixture f;
+  f.boot_configured();
+  f.flash.failing_reads = {1000, 1000};
+  f.boot(kNow, /*new_firmware=*/true);
+  f.run(29000);
+  EXPECT_EQ(f.device.rejected, 0) << "it may be a passing error";
+  f.run(60000);
+  EXPECT_EQ(f.device.rejected, 1);
+  EXPECT_EQ(f.device.confirmed, 0);
+
+  f.flash.failing_reads = {1, 1};
+  f.boot(kNow, /*new_firmware=*/true);
+  f.run_until_ready();
+  f.run(60000);
+  EXPECT_EQ(f.device.rejected, 0);
+  EXPECT_EQ(f.device.confirmed, 1);
+}
+
 TEST(Esp32Node, AFirmwareThatCannotUseTheConfigurationIsRejected) {
   Fixture f;
   Json document = actuator_config();
@@ -535,7 +822,7 @@ TEST(Esp32Node, TheSerialConsoleForcesSetupUntilTheNextRestart) {
   f.deliver_open("cmd-1");
   f.step();
   f.type("setup");
-  EXPECT_NE(f.role->rf.status(), RfStatus::Transmitting);
+  EXPECT_FALSE(f.role->rf.playing());
   f.run(600000);
   EXPECT_EQ(f.node->wifi_mode(), WifiMode::Setup);
   EXPECT_TRUE(f.radio.ap_on);

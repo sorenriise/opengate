@@ -24,7 +24,7 @@ class OtaUpdater final : public FirmwareUpdater {
   void enable(const std::string& password) override;
   void disable() override;
   State state() override { return state_; }
-  void answer(bool allow) override;
+  bool answer(bool allow) override;
   void acknowledge_failure() override;
 
  private:

@@ -100,7 +100,7 @@ struct VirtualKeypad : VirtualNode {
 struct VirtualActuator : VirtualNode {
   static ActuatorConfig default_config() {
     ActuatorConfig config;
-    config.tx_gpio = 3;
+    config.tx_gpio = 1;
     config.rf_key = 0xA5;  // synthetic
     return config;
   }

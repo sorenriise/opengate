@@ -14,6 +14,7 @@
 #include "opengate/credential_table.h"
 #include "opengate/diagnostic.h"
 #include "opengate/mqtt_client.h"
+#include "opengate/posix/connection_report.h"
 #include "opengate/posix/console.h"
 #include "opengate/validator_credentials.h"
 #include "opengate/validator_decisions.h"
@@ -55,11 +56,11 @@ class ValidatorService : private ValidatorCredentialsObserver,
   MqttClient& client_;
   CredentialTable& table_;
   posix::Console& console_;
+  posix::ConnectionReport connection_;
   DiagnosticPublisher diagnostics_;
   ValidatorCredentials credentials_;
   ValidatorDecisions decisions_;
 
-  bool was_connected_ = false;
   std::uint32_t reported_generation_ = 0;
   bool recovery_faults_reported_ = false;
   std::uint64_t unexpected_messages_ = 0;

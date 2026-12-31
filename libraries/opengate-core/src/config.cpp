@@ -299,6 +299,18 @@ class Checker {
     }
   }
 
+  void tx_gpio(const std::string& field, int value, const ConfigLimits& limits) {
+    if (std::find(limits.tx_gpios.begin(), limits.tx_gpios.end(), value) !=
+        limits.tx_gpios.end()) {
+      return;
+    }
+    std::string allowed;
+    for (const int gpio : limits.tx_gpios) {
+      allowed += (allowed.empty() ? "" : ", ") + std::to_string(gpio);
+    }
+    fail(field, "must be a GPIO that stays LOW while the chip starts: one of " + allowed);
+  }
+
  private:
   std::vector<ConfigIssue>& issues_;
 };
@@ -313,6 +325,22 @@ bool is_mdns_label(const std::string& name) {
     }
   }
   return true;
+}
+
+// What is wrong with a broker's host, or nullptr.
+const char* broker_host_problem(std::string_view host, Platform platform) {
+  const bool local = equal_ignoring_case(host, "localhost");
+  if (platform == Platform::Pi) {
+    // The services run on the broker's own machine. Looking up another name
+    // could hold up their main loop.
+    return local || is_ipv4_address(host) ? nullptr : "must be localhost or an IPv4 address";
+  }
+  if (local || (is_ipv4_address(host) && host.substr(0, 4) == "127.")) {
+    return "means this device itself; enter the name or the address of the Raspberry Pi";
+  }
+  return is_host(host) && host.size() <= kMaxBrokerHostLength
+             ? nullptr
+             : "must be a host name of 1-80 characters or an IPv4 address";
 }
 
 void validate_esp32(const NodeConfig& config, const Esp32Config& esp, Checker& check) {
@@ -343,9 +371,7 @@ void validate_esp32(const NodeConfig& config, const Esp32Config& esp, Checker& c
   }
   for (std::size_t i = 0; i < esp.ntp_servers.size(); ++i) {
     const std::string& server = esp.ntp_servers[i];
-    // A name made only of digits and dots must be a correct IPv4 address.
-    const bool numeric = server.find_first_not_of("0123456789.") == std::string::npos;
-    if (numeric ? !is_ipv4_address(server) : !is_hostname(server)) {
+    if (!is_host(server)) {
       check.fail(indexed("ntp_servers", i), "must be a host name or an IPv4 address");
     }
     for (std::size_t k = 0; k < i; ++k) {
@@ -408,7 +434,7 @@ bool checked_mul(std::uint64_t a, std::uint64_t b, std::uint64_t& out) {
 }
 
 void validate_actuator(const ActuatorConfig& actuator, const ConfigLimits& limits, Checker& check) {
-  check.gpio("tx_gpio", actuator.tx_gpio, limits);
+  check.tx_gpio("tx_gpio", actuator.tx_gpio, limits);
   const auto positive = [&](const char* field, std::uint32_t value) {
     if (value == 0) {
       check.fail(field, "must be a positive integer");
@@ -571,14 +597,14 @@ std::vector<ConfigIssue> validate_node_config(const NodeConfig& config, Platform
   for (std::size_t i = 0; i < config.mqtt_brokers.size(); ++i) {
     const BrokerEndpoint& endpoint = config.mqtt_brokers[i];
     const std::string field = indexed("mqtt_brokers", i);
-    if (!is_ipv4_address(endpoint.host)) {
-      check.fail(field + ".host", "must be an IPv4 address");
+    if (const char* problem = broker_host_problem(endpoint.host, platform)) {
+      check.fail(field + ".host", problem);
     }
     if (endpoint.port == 0) {
       check.fail(field + ".port", range_message(1, 65535));
     }
     for (std::size_t k = 0; k < i; ++k) {
-      if (config.mqtt_brokers[k].host == endpoint.host &&
+      if (equal_ignoring_case(config.mqtt_brokers[k].host, endpoint.host) &&
           config.mqtt_brokers[k].port == endpoint.port) {
         check.fail(field, "repeats an earlier broker candidate");
         break;

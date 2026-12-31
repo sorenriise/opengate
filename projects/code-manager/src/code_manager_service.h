@@ -10,6 +10,7 @@
 #include "opengate/config.h"
 #include "opengate/diagnostic.h"
 #include "opengate/mqtt_client.h"
+#include "opengate/posix/connection_report.h"
 #include "opengate/posix/console.h"
 
 namespace opengate::code_manager {
@@ -42,11 +43,11 @@ class CodeManagerService : private CodeManagerObserver {
 
   MqttClient& client_;
   posix::Console& console_;
+  posix::ConnectionReport connection_;
   StubDesiredBlocks desired_;
   DiagnosticPublisher diagnostics_;
   CodeManager manager_;
 
-  bool was_connected_ = false;
   std::uint32_t reported_generation_ = 0;
   std::uint64_t unexpected_messages_ = 0;
 };

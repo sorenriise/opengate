@@ -50,6 +50,11 @@ class ActuatorNode {
 
   void poll();
 
+  // The connection is over or about to be closed: stops a running sequence now
+  // and counts it as aborted, so that slower cleanup can follow with the output
+  // LOW. A sequence that has already been played to its end stays completed.
+  void interrupt();
+
   ActuatorState state();
   const ActuatorCounters& counters() const { return counters_; }
   const ConsumedIds& consumed_ids() const { return consumed_; }
@@ -63,6 +68,7 @@ class ActuatorNode {
 
   std::optional<std::int64_t> now_utc();
   void supervise_rf();
+  void abort_transmission();
   void enter_fault();
   void handle_command(const MqttMessage& message);
   // Every guard of §4.3 in order; nullopt when RF was started.

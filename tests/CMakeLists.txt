@@ -43,12 +43,15 @@ add_executable(opengate-unit-tests
   unit/test_hex.cpp
   unit/test_json.cpp
   unit/test_jsonl_writer.cpp
+  unit/test_key_reader.cpp
   unit/test_keypad_matrix.cpp
   unit/test_keypad_node.cpp
+  unit/test_keypad_role.cpp
   unit/test_log_record.cpp
   unit/test_logger_service.cpp
   unit/test_mqtt_client.cpp
   unit/test_redact.cpp
+  unit/test_rf_player.cpp
   unit/test_service.cpp
   unit/test_sha256.cpp
   unit/test_station_manager.cpp

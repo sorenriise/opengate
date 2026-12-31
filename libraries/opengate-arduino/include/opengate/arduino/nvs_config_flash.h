@@ -3,7 +3,6 @@
 #ifndef OPENGATE_ARDUINO_NVS_CONFIG_FLASH_H
 #define OPENGATE_ARDUINO_NVS_CONFIG_FLASH_H
 
-#include <optional>
 #include <string>
 #include <string_view>
 
@@ -13,7 +12,7 @@ namespace opengate::arduino {
 
 class NvsConfigFlash final : public ConfigFlash {
  public:
-  std::optional<std::string> read(std::size_t slot) override;
+  ReadResult read(std::size_t slot) override;
   bool write(std::size_t slot, std::string_view record) override;
   bool erase(std::size_t slot) override;
 };

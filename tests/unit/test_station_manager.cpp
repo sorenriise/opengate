@@ -324,6 +324,124 @@ TEST(StationManager, RecoveryEndsWithTheAccessPointOffBeforeTheNodeIsOnline) {
   EXPECT_EQ(f.manager.counters().recoveries, 1u);
 }
 
+TEST(StationManager, IsNotOnlineUntilTheRecoveryAccessPointIsConfirmedOff) {
+  for (const char* station_ip : {"192.168.50.21", "192.168.1.77"}) {  // also the same subnet
+    Fixture f;
+    f.radio.station_ip = station_ip;
+    f.start({kSites[0]});
+    f.run(125000);
+    ASSERT_EQ(f.manager.mode(), WifiMode::Recovery);
+    f.radio.refuse_ap_stop = true;
+    f.radio.add("Gate", 1, -70, "gate-password");
+    while (!f.manager.closing_ap()) {
+      f.step();
+      ASSERT_LT(f.clock.now, 300000u);
+    }
+    const std::uint64_t since = f.clock.now;
+    const int starts = f.radio.ap_starts;
+    EXPECT_EQ(f.radio.ap_stops, 1);
+    f.run(6500);  // tried again after 1 and 3 s
+    EXPECT_EQ(f.radio.ap_stops, 3);
+    EXPECT_FALSE(f.manager.online());
+    EXPECT_EQ(f.manager.mode(), WifiMode::Recovery);
+    EXPECT_TRUE(f.manager.link().has_ip) << "the station keeps its connection";
+    f.radio.refuse_ap_stop = false;
+    ASSERT_TRUE(f.run_until_online(1000)) << "with the attempt at 7 s";
+    EXPECT_EQ(f.clock.now - since, 7000u);
+    EXPECT_EQ(f.manager.mode(), WifiMode::Station);
+    f.run(100000);
+    EXPECT_TRUE(f.manager.online());
+    EXPECT_EQ(f.manager.counters().connections, 1u);
+    EXPECT_EQ(f.radio.ap_stops, 4);
+    EXPECT_EQ(f.radio.ap_starts, starts) << "nobody switched it on again meanwhile";
+  }
+}
+
+TEST(StationManager, AnAccessPointThatNeverStopsLeadsToARadioRestart) {
+  Fixture f;
+  f.start({kSites[0]});
+  f.run(125000);
+  f.radio.refuse_ap_stop = true;
+  f.radio.add("Gate", 1, -70, "gate-password");
+  const int restarts = f.radio.restarts;
+  while (f.radio.restarts == restarts) {
+    f.step();
+    ASSERT_LT(f.clock.now, 300000u);
+  }
+  EXPECT_EQ(f.radio.ap_stops, 4);
+  EXPECT_EQ(f.manager.mode(), WifiMode::Recovery);
+  f.step();
+  EXPECT_TRUE(f.radio.ap_on) << "recovery goes on, with its access point";
+  EXPECT_FALSE(f.radio.link().has_ip);
+  f.radio.refuse_ap_stop = false;
+  EXPECT_TRUE(f.run_until_online(60000));
+  EXPECT_EQ(f.manager.counters().connections, 1u);
+}
+
+TEST(StationManager, LosingTheStationWhileTheAccessPointStopsKeepsRecovery) {
+  Fixture f;
+  f.start({kSites[0]});
+  f.run(125000);
+  f.radio.refuse_ap_stop = true;
+  f.radio.add("Gate", 1, -70, "gate-password");
+  while (!f.manager.closing_ap()) {
+    f.step();
+    ASSERT_LT(f.clock.now, 300000u);
+  }
+  f.radio.ap_on = false;  // it did stop, but only now, together with the station
+  f.radio.remove(1);
+  f.run(1000);
+  EXPECT_FALSE(f.manager.online());
+  EXPECT_EQ(f.manager.mode(), WifiMode::Recovery);
+  EXPECT_TRUE(f.radio.ap_on);
+  EXPECT_EQ(f.manager.counters().connections, 0u);
+}
+
+TEST(StationManager, AnAddressThatIsGoneForAMomentKeepsTheAssociation) {
+  Fixture f;
+  SimulatedRadio::Ap& site = f.radio.add("Gate", 1, -70, "gate-password");
+  f.start({kSites[0]});
+  ASSERT_TRUE(f.run_until_online(10000));
+  const int restarts = f.radio.restarts;
+  site.hands_out_address = false;
+  f.step();
+  EXPECT_FALSE(f.manager.online());
+  f.run(14000);
+  EXPECT_EQ(f.radio.attempts.size(), 1u);
+  EXPECT_EQ(f.radio.restarts, restarts);
+  site.hands_out_address = true;
+  f.step();
+  EXPECT_TRUE(f.manager.online());
+  EXPECT_EQ(f.radio.attempts.size(), 1u);
+  EXPECT_EQ(f.manager.counters().losses, 1u);
+
+  site.hands_out_address = false;  // and now for good
+  f.run(20000);
+  EXPECT_GT(f.radio.restarts, restarts) << "after 15 s it starts over";
+  f.run(105000);
+  EXPECT_EQ(f.manager.mode(), WifiMode::Recovery);
+}
+
+TEST(StationManager, ALossIsSeenBeforeTheRadioIsUsedAgain) {
+  Fixture f;
+  f.radio.add("Gate", 1, -70, "gate-password");
+  f.start({kSites[0]});
+  ASSERT_TRUE(f.run_until_online(10000));
+  ASSERT_EQ(f.manager.request_scan(f.clock.now, true), ScanRequest::Started);
+  int used = 0;
+  f.radio.on_use = [&] { ++used; };
+  f.radio.remove(1);
+  f.step();
+  EXPECT_FALSE(f.manager.online());
+  EXPECT_EQ(used, 0);
+  EXPECT_EQ(f.manager.counters().losses, 1u);
+  f.step();
+  EXPECT_GT(used, 0) << "the round starts in the next turn";
+  EXPECT_EQ(f.manager.scan_report().state, ScanReport::State::Interrupted);
+  f.radio.add("Gate", 2, -70, "gate-password");
+  EXPECT_TRUE(f.run_until_online(20000));
+}
+
 TEST(StationManager, SomeoneUsingTheRecoveryPageIsNotInterrupted) {
   Fixture f;
   f.start({kSites[0]});

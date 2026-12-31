@@ -31,6 +31,7 @@ std::vector<MqttSubscription> ActuatorNode::subscriptions(std::string_view area)
 }
 
 void ActuatorNode::poll() {
+  supervise_rf();  // before the client cleans up after a lost connection
   client_.poll();
   now_utc();  // fixes the boot time as soon as the clock is valid
   supervise_rf();
@@ -88,10 +89,21 @@ void ActuatorNode::supervise_rf() {
     }
     publish_state();
   } else if (!same_connection) {
-    rf_.force_low();
-    ++counters_.aborted;
-    aborted_cmd_id_ = std::exchange(transmission_, std::nullopt)->cmd_id;
+    abort_transmission();
   }
+}
+
+void ActuatorNode::interrupt() {
+  supervise_rf();
+  if (transmission_) {
+    abort_transmission();
+  }
+}
+
+void ActuatorNode::abort_transmission() {
+  rf_.force_low();
+  ++counters_.aborted;
+  aborted_cmd_id_ = std::exchange(transmission_, std::nullopt)->cmd_id;
 }
 
 void ActuatorNode::enter_fault() {

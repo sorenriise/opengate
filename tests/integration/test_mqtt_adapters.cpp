@@ -287,6 +287,16 @@ TEST_P(MqttAdapter, WalksToTheNextBrokerCandidate) {
   EXPECT_EQ(n.client->status().losses, 0u);
 }
 
+// Where `localhost` is ::1 as well, as on Raspberry Pi OS, this also shows that
+// the adapter takes the IPv4 address: the broker listens on no other.
+TEST_P(MqttAdapter, FindsTheBrokerByName) {
+  ManagedMqttConfig config = test_config(area_, "node-1", shared_broker().port(), {});
+  config.brokers = {BrokerEndpoint{"localhost", shared_broker().port()}};
+  MqttNode n(GetParam().factory, test_options(area_, "node-1"), config);
+  ASSERT_TRUE(pump_until(*n.client, [&] { return active(*n.client); }));
+  EXPECT_EQ(n.client->counters().failed_attempts, 0u);
+}
+
 TEST_P(MqttAdapter, StartsBeforeTheBrokerAndSurvivesABrokerRestart) {
   TestBroker& broker = shared_broker();
   broker.stop();
@@ -455,6 +465,22 @@ INSTANTIATE_TEST_SUITE_P(Native, MqttAdapter,
                          ::testing::Values(Adapter{"libmosquitto", &make_mosquitto_harness}),
                          adapter_name);
 #if OPENGATE_HAVE_ESPMQTTCLIENT
+TEST(EspMqttTransport, SaysWhenANameIsNotFoundAndGoesOnToTheNextBroker) {
+  const std::string area = unique_area();
+  ManagedMqttConfig config = test_config(area, "node-1", shared_broker().port(), {});
+  // No DNS server is asked: a label cannot have more than 63 characters.
+  config.brokers = {BrokerEndpoint{std::string(64, 'x') + ".local", shared_broker().port()},
+                    BrokerEndpoint{"127.0.0.1", pick_free_port()},
+                    BrokerEndpoint{"127.0.0.1", shared_broker().port()}};
+  MqttNode n(make_esp_mqtt_harness, test_options(area, "node-1"), config);
+  ASSERT_TRUE(pump_until(*n.client, [&] { return n.client->counters().failed_attempts == 1; }));
+  EXPECT_EQ(n.client->status().last_failure, MqttFailure::NameNotFound);
+  ASSERT_TRUE(pump_until(*n.client, [&] { return n.client->counters().failed_attempts == 2; }));
+  EXPECT_EQ(n.client->status().last_failure, MqttFailure::Network) << "not for the next one";
+  ASSERT_TRUE(pump_until(*n.client, [&] { return n.client->status().subscriptions_active; }));
+  EXPECT_EQ(n.client->broker_index(), 2u);
+}
+
 INSTANTIATE_TEST_SUITE_P(Arduino, MqttAdapter,
                          ::testing::Values(Adapter{"espMqttClient", &make_esp_mqtt_harness}),
                          adapter_name);

@@ -22,6 +22,8 @@ namespace opengate {
 
 inline constexpr int kConfigSchemaVersion = 1;
 inline constexpr std::uint16_t kDefaultMqttPort = 1883;
+// Eight of them must fit into the stored configuration (config_store.h).
+inline constexpr std::size_t kMaxBrokerHostLength = 80;
 inline constexpr char kDefaultSetupApPassword[] = "12345678";
 
 enum class Role { Keypad, Actuator, Validator, CodeManager, Logger };
@@ -34,7 +36,7 @@ std::optional<Role> role_from_name(std::string_view name);
 enum class Platform { Esp32, Pi };
 
 struct BrokerEndpoint {
-  std::string host;  // IPv4 address
+  std::string host;  // host name, such as opengate-pi5.local, or IPv4 address
   std::uint16_t port = kDefaultMqttPort;
 };
 
@@ -108,15 +110,20 @@ struct NodeConfig {
   std::optional<LoggerConfig> logger;
 };
 
-// Bounds that depend on the board and its measured behavior.
-//
-// PROVISIONAL: the GPIO list is the header pins of the ESP32-C3 Super Mini and
-// the RF bounds are conservative placeholders. Neither has been confirmed on
-// hardware; M5 replaces them with measured values (REQ-NODE-CONFIGURATION §7).
+// Bounds that depend on the board: the ESP32-C3 Super Mini (REQ-NODE-CONFIGURATION
+// §7). The electrical limits of a given transmitter are not among them: those
+// are measured on the bench.
 struct ConfigLimits {
+  // The header pins that are not USB. 2, 8 and 9 also select how the chip
+  // starts, and 20 and 21 are its serial port.
   std::vector<int> usable_gpios{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 21};
+  // For the transmitter only pins that nothing pulls or drives HIGH while the
+  // chip starts: not the pins above, and not 6, which has a pull-up at reset.
+  std::vector<int> tx_gpios{0, 1, 3, 4, 5, 7, 10};
   std::uint32_t max_repeat_count = 20;
-  std::uint64_t max_schedule_us = 2000000;
+  // Every sequence within these two bounds fits into the chip's pulse memory
+  // (kMaxRfSymbols).
+  std::uint64_t max_schedule_us = 1500000;
   std::uint32_t max_consumed_id_capacity = 1024;
 };
 

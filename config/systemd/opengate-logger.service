@@ -13,12 +13,12 @@ Wants=mosquitto.service network-online.target
 Type=simple
 User=opengate-logger
 Group=opengate
-# Refuse to start on an invalid configuration, with the field names in the journal.
-ExecStartPre=/usr/local/bin/opengate-logger --check-config --config /etc/opengate/logger.json
+# The program checks its configuration first and names wrong fields in the journal.
 ExecStart=/usr/local/bin/opengate-logger --config /etc/opengate/logger.json
 Restart=always
 RestartSec=2
-# An invalid configuration (exit status 78) needs an administrator, not a restart loop.
+# An invalid configuration (exit status 78) needs an administrator, not a restart
+# loop. This works for ExecStart only, so there is no check in ExecStartPre.
 RestartPreventExitStatus=78
 LogsDirectory=opengate
 LogsDirectoryMode=0750

@@ -22,16 +22,25 @@
 namespace opengate {
 
 inline constexpr std::size_t kConfigSlots = 2;
-// Room for the longest allowed names and passwords; both slots together stay
-// inside the 20 KB NVS partition.
+// Room for the longest allowed names and passwords, short of absurd
+// combinations, which are refused. The 20 KB NVS partition holds no more: next
+// to the radio's own data, two records of 6000 bytes could not be rewritten.
 inline constexpr std::size_t kMaxStoredConfigBytes = 5500;
 
 // Two named records in nonvolatile storage (NVS on the ESP32).
 class ConfigFlash {
  public:
+  enum class ReadStatus {
+    Stored,  // `record` is what the slot holds, intact or not
+    Empty,   // confirmed: nothing is stored in that slot
+    Failed,  // the slot could not be read and may hold a record
+  };
+  struct ReadResult {
+    ReadStatus status = ReadStatus::Failed;
+    std::string record;
+  };
   virtual ~ConfigFlash() = default;
-  // nullopt: nothing stored in that slot.
-  virtual std::optional<std::string> read(std::size_t slot) = 0;
+  virtual ReadResult read(std::size_t slot) = 0;
   virtual bool write(std::size_t slot, std::string_view record) = 0;
   virtual bool erase(std::size_t slot) = 0;
 };
@@ -43,6 +52,9 @@ struct StoredConfig {
     NeedsAdminPassword,  // valid except that a recovery command removed it
     Invalid,             // intact, but not valid for this firmware
     Damaged,             // records exist, none is intact
+    // At least one slot could not be read. What it holds may be newer than the
+    // other slot, so nothing is used and nothing is written.
+    Unreadable,
   };
   State state = State::Empty;
   // The stored settings, with secrets; an empty object when there are none.
@@ -57,7 +69,7 @@ class ConfigStore {
  public:
   ConfigStore(ConfigFlash& flash, Role role, ConfigLimits limits = ConfigLimits{});
 
-  // Reads flash. Call once at start.
+  // Reads flash. Call at start, and again while the state is Unreadable.
   const StoredConfig& load();
   const StoredConfig& current() const { return current_; }
 

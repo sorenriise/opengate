@@ -303,7 +303,8 @@ function showOverview(data) {
     el('strong', {}, data.ready ? 'Ready to operate' : 'Not ready to operate'),
     data.ready ? null : el('ul', {}, ...data.problems.map((text) => el('li', {}, text))));
   const configured = { empty: 'no', valid: 'yes', needs_admin_password: 'administrator password missing',
-    invalid: 'not valid for this firmware', damaged: 'damaged' }[data.configuration];
+    invalid: 'not valid for this firmware', damaged: 'damaged',
+    unreadable: 'cannot be read' }[data.configuration];
   const modes = { setup: 'setup access point', recovery: 'recovery access point, still trying Wi-Fi',
     station: 'station' };
   const nodes = [notice,
@@ -313,6 +314,8 @@ function showOverview(data) {
         new Date(data.build_date_utc_ms).toISOString().slice(0, 10)],
       ['Running for', duration(data.uptime_ms)], ['Last restart', words(data.reset_reason)]]),
     card('Wi-Fi', [['Mode', modes[wifi.mode] || wifi.mode], ['Address', wifi.ip],
+      ['Name', wifi.name === undefined || wifi.name_registered ? wifi.name
+        : wifi.name + ' is not registered; trying again every 30 seconds'],
       ['Access point', wifi.access_point], ['Network', wifi.ssid],
       ['Signal', wifi.rssi_dbm === undefined ? null : wifi.rssi_dbm + ' dBm'],
       ['Connected to', wifi.bssid === undefined ? null : wifi.bssid + ', channel ' + wifi.channel],
@@ -432,7 +435,7 @@ const byte = (text) => /^0x[0-9a-f]{1,2}$/i.test(text) ? parseInt(text, 16) : wh
 // means an unchanged secret.
 function makeControl(field, value, saved) {
   const control = {};
-  if (value === undefined && field.default !== undefined) value = field.default;
+  if (value === undefined) value = field.default !== undefined ? field.default : field.prefill;
   const text = (convert, attributes) => {
     const input = el('input', Object.assign({ type: 'text', autocapitalize: 'off', spellcheck: false, autocomplete: 'off' }, attributes));
     input.value = value === undefined ? '' : Array.isArray(value) ? value.join(', ') : String(value);
@@ -524,7 +527,7 @@ function listControl(field, values) {
       row.password = second;
       row.value = () => ({ ssid: first.value, password: second.value === '' ? null : second.value });
     } else {
-      [first, firstLabel] = input('IPv4 address', { type: 'text', inputmode: 'decimal' });
+      [first, firstLabel] = input('Name or IPv4 address', { type: 'text', inputmode: 'url' });
       [second, secondLabel] = input('Port', { type: 'text', inputmode: 'numeric' });
       first.value = item.host || '';
       second.value = item.port === undefined ? '1883' : String(item.port);

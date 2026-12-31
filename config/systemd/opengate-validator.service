@@ -13,14 +13,14 @@ Wants=mosquitto.service network-online.target
 Type=simple
 User=opengate-validator
 Group=opengate
-# Refuse to start on an invalid configuration, with the field names in the journal.
-ExecStartPre=/usr/local/bin/opengate-validator --check-config --config /etc/opengate/validator.json
+# The program checks its configuration first and names wrong fields in the journal.
 ExecStart=/usr/local/bin/opengate-validator --config /etc/opengate/validator.json
 Restart=always
 RestartSec=2
 # An invalid configuration (exit status 78) needs an administrator, not a restart
-# loop. The Validator also exits with 78 when its data_dir holds the blocks
-# of another area or Validator ID.
+# loop. This works for ExecStart only, so there is no check in ExecStartPre. The
+# Validator also exits with 78 when its data_dir holds the blocks of another area
+# or Validator ID.
 RestartPreventExitStatus=78
 StateDirectory=opengate
 StateDirectoryMode=0750

@@ -30,6 +30,7 @@
 
 #include "opengate/version.h"
 #include "simulated_esp32.h"
+#include "simulated_pins.h"
 
 namespace {
 
@@ -74,29 +75,6 @@ class PreviewDevice final : public NodeDevice {
   bool restart_requested = false;
 };
 
-// Stands in for the keypad or actuator logic: the page shows its counters.
-class PreviewRole final : public NodeRole {
- public:
-  explicit PreviewRole(Role role) : role_(role) {}
-  Role role() const override { return role_; }
-  std::vector<MqttSubscription> subscriptions(const NodeConfig& config) override {
-    return ActuatorNode::subscriptions(config.area);
-  }
-  void start(const NodeConfig&, NodeServices) override {}
-  void poll() override {}
-  bool idle() override { return true; }
-  void force_safe() override {}
-  Json overview() override {
-    Json out = Json::object();
-    out["simulated"] = true;
-    return out;
-  }
-  std::vector<std::string> problems() override { return {}; }
-
- private:
-  const Role role_;
-};
-
 class PreviewNode {
  public:
   explicit PreviewNode(Role role) : role_kind_(role) {
@@ -124,7 +102,14 @@ class PreviewNode {
     network_ = FakeNetworkServices{};
     updater_ = FakeUpdater{};
     device_.restart_requested = false;
-    role_ = std::make_unique<PreviewRole>(role_kind_);
+    // The firmware's roles; nobody presses a key and no command arrives.
+    if (role_kind_ == Role::Keypad) {
+      keypad_ = std::make_unique<SimulatedKeypad>();
+      role_ = std::make_unique<KeypadRole>(*keypad_);
+    } else {
+      pulses_ = std::make_unique<SimulatedPulses>(monotonic_);
+      role_ = std::make_unique<ActuatorRole>(*pulses_);
+    }
     Esp32Platform platform{monotonic_, wall_, flash_, radio_, random_, network_, updater_, device_,
                            [this](const MqttConnectOptions&) {
                              auto made = std::make_unique<FakeTransport>();
@@ -141,6 +126,9 @@ class PreviewNode {
 
   void poll() {
     tick();
+    if (keypad_) {
+      keypad_->run_to(monotonic_.now);
+    }
     node_->poll();
     if (node_->wifi().online()) {
       network_.synced_ms = network_.synced_ms.value_or(monotonic_.now);
@@ -186,7 +174,9 @@ class PreviewNode {
   FakeUpdater updater_;
   PreviewDevice device_;
   FakeTransport* transport_ = nullptr;
-  std::unique_ptr<PreviewRole> role_;
+  std::unique_ptr<SimulatedKeypad> keypad_;
+  std::unique_ptr<SimulatedPulses> pulses_;
+  std::unique_ptr<NodeRole> role_;
   std::unique_ptr<Esp32Node> node_;
   std::size_t accepted_ = 0;
   std::size_t granted_ = 0;

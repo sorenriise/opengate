@@ -1,4 +1,4 @@
-# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.7)
+# REQ-KEYPAD-ESP32.md — Keypad Input Node Specification (v1.8)
 
 ## 1\. Purpose & Architectural Role
 
@@ -20,7 +20,8 @@ All common and keypad-specific configuration (including the seven matrix GPIOs, 
   * Matrix switch contacts connected to **7 dedicated ESP32 GPIOs** (rows and columns scanned via non-blocking matrix scanning).  
   * Scan using one active row driven LOW at a time, inactive rows high-impedance, and column inputs with pull-ups (or an electrically equivalent verified safe implementation). Never drive opposing output levels through simultaneously closed switches. Scan every key at least once per 10 ms; debounce press and release for 30 ms of stable samples; emit only one press per held key. If multiple keys are detected, emit no digits; signal one local input error, and suppress further key events until all keys are released and debounced.  
 * **Backlit LED:**  
-  * Controlled by **1 dedicated ESP32 GPIO** (separate from the 7 matrix GPIOs), supporting steady-on illumination and brief off-on feedback pulses.  
+  * Controlled by **1 dedicated ESP32 GPIO** (separate from the 7 matrix GPIOs), supporting steady-on illumination and brief off-on feedback pulses. The GPIO drives a transistor, not the light itself ([M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2).  
+  * OFF while the keypad is out of service: setup, recovery, firmware update and restart. The matrix is not scanned then, and keys pressed during that time have no effect later.  
 * **Watchdog & Power:**  
   * Must use non-blocking loops and hardware watchdog protection so scanning, backlight timing, and MQTT reconnects never stall.
 

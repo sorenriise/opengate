@@ -25,7 +25,8 @@ ManagedMqttConfig logger_mqtt_config(const NodeConfig& config) {
 LoggerService::LoggerService(const NodeConfig& config, MqttClient& client,
                              posix::JsonlWriter& writer, posix::Console& console)
     : config_(config), logger_(*config.logger), client_(client), writer_(writer),
-      console_(console) {}
+      console_(console),
+      connection_(console) {}
 
 void LoggerService::poll() {
   client_.poll();
@@ -38,15 +39,7 @@ void LoggerService::poll() {
 
 void LoggerService::report_connection() {
   const MqttStatus status = client_.status();
-  if (status.connected != was_connected_) {
-    was_connected_ = status.connected;
-    if (status.connected) {
-      console_.info("connected to the broker");
-    } else {
-      console_.warning(std::string("broker connection lost (") +
-                       mqtt_failure_name(status.last_failure) + "); reconnecting");
-    }
-  }
+  connection_.update(status);
   if (status.subscriptions_settled && status.generation != reported_generation_) {
     reported_generation_ = status.generation;
     if (status.subscriptions_refused > 0) {

@@ -351,7 +351,7 @@ TEST(WebApp, NamesEveryInvalidSettingAndSavesNothing) {
   Fixture f;
   ASSERT_EQ(f.login(), 200);
   Json submitted = f.backend.stored;
-  submitted["mqtt_brokers"] = Json::array({Json{{"host", "broker.local"}, {"port", 0}}});
+  submitted["mqtt_brokers"] = Json::array({Json{{"host", "no name"}, {"port", 0}}});
   submitted["ota_password"] = "short-TELL";
   submitted["surprise"] = 1;
   const HttpResponse response = f.post("/api/config", Json{{"config", submitted}});

@@ -307,6 +307,21 @@ TEST_F(LoggerIntegration, ProgramStartsBeforeTheBrokerLogsAndStopsCleanly) {
       << "the broker password never reaches the service log";
 }
 
+TEST_F(LoggerIntegration, ProgramSaysThatTheBrokerRefusesItsLogin) {
+  NodeConfig config = logger_config(area_, shared_broker().port(), log_file_);
+  config.mqtt_password = "not-the-password";
+  write_text_file(dir_.file("logger.json"),
+                  to_compact_json(node_config_to_json(config, SecretMode::Include)));
+  LoggerProgram program(dir_.file("logger.json"), dir_.file("stderr.txt"));
+  const auto service_log = [&] { return read_text_file(dir_.file("stderr.txt")); };
+  EXPECT_TRUE(wait_until([&] {
+    return service_log().find("the broker refuses the login; check mqtt_username and "
+                              "mqtt_password") != std::string::npos;
+  })) << service_log();
+  EXPECT_EQ(program.terminate(), 0) << "it was still running";
+  EXPECT_EQ(service_log().find("not-the-password"), std::string::npos);
+}
+
 TEST_F(LoggerIntegration, ProgramRefusesAnInvalidConfiguration) {
   NodeConfig config = logger_config(area_, shared_broker().port(), log_file_);
   Json document = node_config_to_json(config, SecretMode::Include);

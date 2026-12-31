@@ -75,6 +75,7 @@ enum class MqttFailure {
   Refused,        // the broker refused the connection for another reason
   Timeout,        // no CONNACK or SUBACK in time
   Subscribe,      // a SUBSCRIBE could not be sent
+  NameNotFound,   // nothing answered to the broker's host name
 };
 
 const char* mqtt_failure_name(MqttFailure failure);

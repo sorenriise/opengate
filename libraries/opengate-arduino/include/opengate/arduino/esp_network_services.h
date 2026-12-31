@@ -17,7 +17,8 @@ class EspNetworkServices final : public NetworkServices {
   // `clock` must outlive this object.
   explicit EspNetworkServices(MonotonicClock& clock) : clock_(clock) {}
 
-  void start(const NodeConfig& config) override;
+  void start_time_sync(const NodeConfig& config) override;
+  bool announce(const NodeConfig& config) override;
   void stop() override;
   std::optional<std::uint64_t> last_time_sync_ms() override;
 

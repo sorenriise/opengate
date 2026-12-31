@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.9)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.13)
 
 ## 1. Scope
 
@@ -10,7 +10,7 @@ Configuration is administrative and local, not an MQTT credential-block update o
 
 This section and §3 enumerate the complete v1 operator-facing configuration schema identified in the current specifications. Every configuration field has a concrete sample value (including fields that require installer input), in addition to its type, actual default or entry policy, and validation requirements. §6 lists fixed operating values so they are not accidentally exposed as editable configuration. §7 lists settings whose exact values remain unspecified.
 
-**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO examples show format only; they are not a tested board pin map. No sample secret or working production RF key may be provisioned automatically.
+**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. **Pre-filled** means that the setup form of a device without a stored value already contains this value, and the installer can change it; it takes effect only when the form is saved, and a configuration without the field stays invalid. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO values are the site's planned wiring; they are not yet confirmed on hardware. No sample secret or working production RF key may be provisioned automatically.
 
 Use the following names in the logical schema (nested structures are allowed in the UI, but the file representation uses these names). Required values without defaults must be supplied by the installer. Reject wrong types, unknown keys, invalid lengths, duplicate candidate entries and unsupported schema versions; do not start operational processing with invalid configuration. Normalize no secrets; do not silently truncate strings. Field validation must not rely on successful external DNS, Wi-Fi or MQTT connectivity.
 
@@ -25,8 +25,8 @@ These fields appear in the ESP32 web configuration or the Pi JSON application fi
 | `area` | String | Installer supplied | `"main"` | Single MQTT topic level; 1–64 ASCII letters, digits, underscores or hyphens. |
 | `node_id` | String | Installer supplied | `"keypad-main"` | Same syntax as area; unique within the area; choose a distinct value for each node. Must not be one of the reserved topic-level names `keypad`, `actuator`, `auth`, `audit`, `log`, `gate`, `system`, `qr`, `alpr` or `status` (case-sensitive), so `hoa/gate/<area>/<node_id>/status` never collides with a functional topic. |
 | `client_id` | String | Installer supplied | `"main-keypad-main"` | Same syntax as area; unique across the broker. May be suggested from area/node ID; persist explicitly and validate the resulting length. |
-| `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"192.168.50.10","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
-| `mqtt_brokers[].host` | IPv4 address string | Installer supplied | `"192.168.50.10"` | Broker address reachable on the private LAN; Pi-local services may use `127.0.0.1` when the local broker listens there (example, not a universal default). |
+| `mqtt_brokers` | Ordered array of objects | Installer supplied | `[{"host":"opengate-pi5.local","port":1883}]` | 1–8 unique candidates; each has `host` and `port`. Try in order with backoff. V1 has one logical broker, not unrelated independent brokers. |
+| `mqtt_brokers[].host` | String: host name or IPv4 address | Installer supplied | ESP32: `"opengate-pi5.local"`; Pi: `"127.0.0.1"` | ESP32: the Pi's mDNS name with `.local`, a DNS name, or an IPv4 address, 1–80 characters; not `localhost` or `127.x.x.x`, which mean the node itself. The name is looked up again for every connection attempt, so the Pi's address may change. Pi services: `localhost` or an IPv4 address; they run on the broker's machine and look up no other names. Names are compared without regard to case. |
 | `mqtt_brokers[].port` | Integer | `1883` | `1883` | TCP port 1–65535. Must match the chosen broker listener. |
 | `mqtt_username` | String | Installer supplied | `"opengate"` | The shared site broker account, the same on every node ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2); printable UTF-8, 1–128 bytes, no control characters. |
 | `mqtt_password` | Secret string | Installer supplied | `"REPLACE_MQTT_PASSWORD"` | Printable UTF-8, 1–128 bytes, no control characters; matches the site broker account; no built-in default. |
@@ -58,9 +58,9 @@ The Validator, stub Code Manager, stub Logger and Mosquitto share the Pi host's 
 
 | OS / deployment parameter | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- |
-| Network interface / IP address | Site-specific | Ethernet, `192.168.50.10` | Wired Ethernet or dedicated system Wi-Fi; address reachable by commissioned nodes and stable/discoverable for broker configuration. Exact Pi LAN address and assignment method are not specified. |
+| Network interface / IP address | Site-specific | Ethernet, DHCP | Wired Ethernet or dedicated system Wi-Fi in the nodes' subnet. The address may be assigned by DHCP and may change, because the nodes use the Pi's name ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Wi-Fi SSID / password | Installer supplied if Wi-Fi | `OpenGate-LAN` / `REPLACE_WIFI_PASSWORD` | Managed by the OS; equivalent to ESP32 site Wi-Fi settings. Not needed if wired. |
-| Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed; not duplicated in application files. |
+| Hostname / mDNS | Site-specific | `opengate-pi5` / `opengate-pi5.local` | Unique host name, OS-managed, announced by `avahi-daemon`. The `.local` name is what the installer enters as broker in every ESP32 node; `scripts/check-pi-services.sh` prints it. |
 | NTP server(s) | Site/OS configuration | `pool.ntp.org` | OS-managed time service; synchronized UTC wall clock required for v1. |
 | Config file selection | Per-service installed path (§3.3–3.4, §3.6) | `/etc/opengate/validator.json` | UTF-8 JSON; `--config <path>` overrides the installed path. Paths shown are recommended installation locations from §4, not site-independent identity defaults. |
 | Service accounts / units | Independent per service | `opengate-validator` / `opengate-validator.service` | systemd; installed accounts and units defined during implementation. |
@@ -74,24 +74,24 @@ Every application node inherits §2.1 plus the platform-specific subset (§2.2 f
 
 ### 3.1. Keypad (ESP32-C3 Super Mini)
 
-Role: `keypad` (fixed). The sample GPIO assignments below form an illustrative distinct-pin layout on one board, not a verified wiring recommendation. Confirm against the actual board profile before use.
+Role: `keypad` (fixed). The GPIO assignments below are the site's wiring (decided 2026-12-27) and are pre-filled in the setup form. Confirm them against the actual wiring before saving. GPIO 8 and 9 also select how the chip starts, and 20 and 21 are the loader's serial port, so the wiring has to follow [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `row_gpios` | Array of 4 GPIO integers | Installer supplied | `[0,1,3,4]` | Physical row order, all available and distinct. |
-| `column_gpios` | Array of 3 GPIO integers | Installer supplied | `[5,6,7]` | Physical column order, distinct from row pins. |
-| `backlight_gpio` | GPIO integer | Installer supplied | `10` | Distinct from all seven matrix pins. |
+| `row_gpios` | Array of 4 GPIO integers | Installer supplied; pre-filled | `[5,6,7,9]` | Physical row order, all available (§6.2) and distinct. |
+| `column_gpios` | Array of 3 GPIO integers | Installer supplied; pre-filled | `[21,20,10]` | Physical column order, distinct from row pins. |
+| `backlight_gpio` | GPIO integer | Installer supplied; pre-filled | `8` | Distinct from all seven matrix pins. |
 | `backlight_active_high` | Boolean | Installer supplied | `true` | Explicitly select `true` for active HIGH or `false` for active LOW, matching verified wiring. |
 
 Interpret row/column indices using the fixed standard layout `123 / 456 / 789 / *0#`. State-machine timing, debounce and feedback semantics remain fixed v1 behavior (see §6.3 and [REQ-KEYPAD-ESP32.md](REQ-KEYPAD-ESP32.md)); they are not arbitrary site settings.
 
 ### 3.2. Actuator (ESP32-C3 Super Mini)
 
-Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input types only; neither is a commissioned setting. RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
+Role: `actuator` (fixed). The TX GPIO is the site's wiring (decided 2026-12-27) and is pre-filled in the setup form; confirm it before saving. The sample RF key illustrates a valid input type only; it is not a commissioned setting. RF carrier is provided by the 310 MHz OOK transmitter hardware; frequency is not a software configuration field.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
-| `tx_gpio` | GPIO integer | Installer supplied | `3` (separate actuator board) | Available output, safely LOW when idle. |
+| `tx_gpio` | GPIO integer | Installer supplied; pre-filled | `1` (separate actuator board) | One of 0, 1, 3, 4, 5, 7, 10: LOW when idle and not pulled or driven HIGH while the chip starts (§6.2). |
 | `rf_key` | Secret unsigned 8-bit integer | Installer supplied | `165` (synthetic example only; UI may show `0xA5`) | 0–255; hex or decimal entry in UI, stored integer; never echo or include a working key in examples. |
 | `bit_order` | Enum string | `msb_first` | `"msb_first"` | `msb_first` or `lsb_first`. |
 | `repeat_count` | Positive integer | `5` | `5` | Total frame transmissions, not extra repeats. |
@@ -104,7 +104,7 @@ Role: `actuator` (fixed). The sample TX GPIO and RF key illustrate valid input t
 | `one_low_us` | Positive integer (µs) | `1800` | `1800` | Logical one LOW duration. |
 | `consumed_id_capacity` | Positive integer | `256` | `256` | Max unpruned consumed-ID entries kept in RAM; validate against available RAM and never silently evict unpruned IDs. |
 
-Use unsigned integer microseconds and checked arithmetic. Require equal total bit durations for zero and one, and reject schedules that exceed the board implementation's tested timing/resource limits. Document those limits before hardware commissioning; do not accept arbitrary unbounded repeats or transmit durations. Validate the entire configuration before enabling RF. Default bit slot: 4000 µs; total default schedule: 330000 µs (330 ms). These are derived values, not additional editable fields. The default waveform and physical verification requirements in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) apply. No manual transmit/test/open control in the configuration web UI.
+Use unsigned integer microseconds and checked arithmetic. Require equal total bit durations for zero and one, and reject schedules that exceed the board implementation's tested timing/resource limits. Document those limits before hardware commissioning; do not accept arbitrary unbounded repeats or transmit durations. The limits are at most 20 frames and at most 1,500,000 µs per sequence: with both, every valid sequence fits into the pulse memory of the ESP32-C3 and its timing does not depend on software. Validate the entire configuration before enabling RF. Default bit slot: 4000 µs; total default schedule: 330000 µs (330 ms). These are derived values, not additional editable fields. The default waveform and physical verification requirements in [REQ-GATE-ACTUATOR.md](REQ-GATE-ACTUATOR.md) apply. No manual transmit/test/open control in the configuration web UI.
 
 ### 3.3. Keycode Validator (Raspberry Pi 5)
 
@@ -136,7 +136,7 @@ The broker is Eclipse Mosquitto, configured separately from OpenGate application
 | --- | --- | --- | --- |
 | MQTT protocol | MQTT 3.1.1 | MQTT 3.1.1 | Agreed v1 protocol for all clients. |
 | Listener TCP port | `1883` | `1883` | Private dedicated system network only; coordinate with clients. |
-| Listener address/interface | Site-specific | `192.168.50.10` | Reachable from commissioned nodes and local Pi services; no public or guest network exposure. |
+| Listener address/interface | `0.0.0.0` | `0.0.0.0` | All IPv4 addresses of the Pi, also after a change; reachable from commissioned nodes and local Pi services. No public or guest network exposure: see the listener's note in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §4. |
 | Anonymous access | Disabled | Disabled | Require authenticated node accounts. |
 | User/password file | Installer supplies the site password | `/etc/mosquitto/passwd` (account `opengate`) | One shared site account; created with `mosquitto_passwd`; readable only by the broker service account; outside version control. |
 | ACL file | None | None | No per-node topic separation in v1; trusted private network ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §2). |
@@ -235,7 +235,7 @@ These values are collected from the current behavior/wire requirements for imple
 | Wi-Fi AP selection | Matching APs ranked by strongest RSSI; candidate order breaks ties |
 | Wi-Fi roaming re-scan interval | 120 s while associated, only when operationally idle |
 | Wi-Fi roaming switch threshold | Candidate AP at least 10 dB stronger than the current AP; switch only when operationally idle |
-| MQTT broker selection | Configured candidate order with nonblocking backoff |
+| MQTT broker selection | Configured candidate order with nonblocking backoff; names looked up for every attempt, `.local` by mDNS, IPv4 only. A name that is not found counts as a failed attempt after about 7 s |
 | Configuration landing tab | Overview; Wi-Fi Scan and Configuration also available |
 | Active mode after successful configuration | Station mode; setup AP normally off |
 | Configuration activation | Atomic save, then reboot; runtime state is not preserved |
@@ -246,6 +246,10 @@ These values are collected from the current behavior/wire requirements for imple
 | Wi-Fi connection attempt / scan limit | 15 s each; 2 s for an old connection to end |
 | Wi-Fi backoff between rounds | 1 s doubling to 30 s; with the recovery AP on, 30 s to 60 s, and postponed while someone used the recovery page in the last 2 min |
 | Wi-Fi driver re-initialization | After every failed round without the recovery AP; after every fifth with it |
+| Recovery AP shutdown | Online only when confirmed off; repeated after 1, 2 and 4 s, then a radio restart after another 8 s |
+| Address lost while associated | 15 s for DHCP, then a new connection round |
+| mDNS registration retry | Every 30 s while online and idle, until it succeeds |
+| Unreadable stored configuration | Out of service with the radio off; read again after 1 s, doubling to 30 s |
 | Main-loop watchdog | 10 s, then restart |
 | HTTP limits | Request body 8192 bytes; 3 s without data or 5 s in total for a body; 5 connections |
 | Web login | 4 sessions, each ending after 30 min without use; after 5 wrong passwords in a row, 30 s pause |
@@ -253,15 +257,18 @@ These values are collected from the current behavior/wire requirements for imple
 | OTA transport | ArduinoOTA protocol (espota), port 3232, firmware image only; at most 10 min per update |
 | OTA trial | 30 s of main loop before a new firmware is confirmed; the previous one returns otherwise |
 | Flash partition table | `min_spiffs.csv`: two application slots of 1,966,080 bytes |
+| Board profile: accepted GPIOs | 0–10, 20 and 21 (18 and 19 are USB). For `tx_gpio` only 0, 1, 3, 4, 5, 7 and 10: 2, 8 and 9 select how the chip starts, 6 has a pull-up at reset, 20 and 21 are the loader's serial port |
+| RF sequence limits | At most 20 frames, 1,500,000 µs in total, 1024 remembered command IDs |
+| RF supervision | Fault when a sequence ends more than 1 ms early, takes 100 ms longer than scheduled, or is not over by then |
 
-Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4 and are not yet confirmed on hardware.
+Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4; the project owner reported on 2026-12-23 that the M4 tests work on real hardware. The board profile and the RF values were chosen in M5 from the ESP32-C3 data sheet and driver source; they are not confirmed on hardware until the [M5 bench guide](M5-BENCH-GUIDE.md) is done.
 
 ### 6.3. Keypad fixed input and feedback parameters
 
 | Parameter | Specified v1 value |
 | --- | --- |
 | Matrix and layout | 4 rows × 3 columns; `123 / 456 / 789 / *0#` |
-| Maximum scan interval per key | 10 ms |
+| Maximum scan interval per key | 10 ms (the firmware scans every 8 ms) |
 | Debounce, press and release | 30 ms stable samples |
 | Valid code length | 4–6 ASCII digits, leading zeroes significant |
 | Manual/automatic submission | `#` after 4/5 digits; auto-submit upon sixth digit |
@@ -271,7 +278,7 @@ Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, back
 | Registered key pulse | 50 ms OFF, then steady ON |
 | Accepted pattern | 5 × (250 ms OFF + 250 ms ON), 2500 ms total |
 | Rejected pattern | 3 × (100 ms OFF + 100 ms ON), 600 ms total |
-| Backlight idle | Logical ON (physical polarity configured in §3.1) |
+| Backlight idle | Logical ON (physical polarity configured in §3.1); OFF while the keypad is out of service (setup, recovery, update) |
 | Pending submissions | At most one |
 | Post-auto-submit trailing `#` | Ignored while awaiting/displaying result; other keys trigger rejection rather than a second submission |
 
@@ -335,7 +342,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | --- | --- | --- |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
 | Time-service settings on the Pi; LoRa and offline clock policy | Pi 5; ESP32 later | Managed by the operating system on the Pi. LoRa/extended offline clock policy deferred. ESP32 interval: §6.2. |
-| Board profile, GPIO defaults, maximum allowed RF schedule/durations/repeats and storage capacity ceiling | ESP32-C3 boards | Verify actual hardware; installer supplies GPIOs; tested RF/resource limits required. |
+| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the setup form is pre-filled with the site's GPIOs. To be confirmed with the [M5 bench guide](M5-BENCH-GUIDE.md). |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | OpenGate Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet (broker service settings are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |

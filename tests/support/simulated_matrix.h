@@ -16,11 +16,7 @@ class SimulatedMatrix final : public KeypadPins {
  public:
   void drive_row_low(std::size_t row) override {
     low_[row] = true;
-    int driven = 0;
-    for (const bool low : low_) {
-      driven += low ? 1 : 0;
-    }
-    most_rows_driven = std::max(most_rows_driven, driven);
+    most_rows_driven = std::max(most_rows_driven, rows_low());
   }
   void release_row(std::size_t row) override { low_[row] = false; }
   bool column_is_low(std::size_t column) override {
@@ -37,6 +33,8 @@ class SimulatedMatrix final : public KeypadPins {
     }
     return columns[column];
   }
+
+  int rows_low() const { return static_cast<int>(std::count(low_.begin(), low_.end(), true)); }
 
   KeyMask closed = 0;
   int most_rows_driven = 0;

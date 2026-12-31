@@ -36,6 +36,7 @@ ValidatorService::ValidatorService(const NodeConfig& config, MqttClient& client,
     : client_(client),
       table_(table),
       console_(console),
+      connection_(console, ". Installed blocks stay in use"),
       diagnostics_(client, wall_clock, monotonic_clock, config.area, config.node_id),
       credentials_(client, wall_clock, monotonic_clock, table, config.area, config.node_id,
                    this),
@@ -75,16 +76,7 @@ void ValidatorService::poll() {
 
 void ValidatorService::report_connection() {
   const MqttStatus status = client_.status();
-  if (status.connected != was_connected_) {
-    was_connected_ = status.connected;
-    if (status.connected) {
-      console_.info("connected to the broker");
-    } else {
-      console_.warning(std::string("broker connection lost (") +
-                       mqtt_failure_name(status.last_failure) +
-                       "); reconnecting. Installed blocks stay in use");
-    }
-  }
+  connection_.update(status);
   if (status.subscriptions_settled && status.generation != reported_generation_) {
     reported_generation_ = status.generation;
     if (status.subscriptions_refused > 0) {

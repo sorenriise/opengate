@@ -1,10 +1,12 @@
 // The two-slot configuration store (REQ-ESP32-COMMON §4.3 and §7) and the
 // form model of the Configuration tab.
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <set>
 #include <sstream>
 #include <string>
+#include <tuple>
 
 #include <gtest/gtest.h>
 
@@ -152,6 +154,41 @@ TEST(ConfigStore, DamagedAndForeignRecordsAreNotUsed) {
   EXPECT_FALSE(keypad_store.current().issues.empty());
 }
 
+TEST(ConfigStore, ASlotThatCannotBeReadIsNotAnEmptyOne) {
+  MemoryConfigFlash flash;
+  ConfigStore first(flash, Role::Keypad);
+  first.load();
+  first.commit(keypad("old"));  // slot 0
+  first.commit(keypad("new"));  // slot 1
+  const auto before = flash.slots;
+  flash.writes = flash.erases = 0;
+  for (const std::array<int, 2> failing : {std::array{1, 1}, std::array{1, 0}, std::array{0, 1}}) {
+    flash.failing_reads = failing;
+    ConfigStore store(flash, Role::Keypad);
+    EXPECT_EQ(store.load().state, StoredConfig::State::Unreadable)
+        << "also with one good slot: the other may be newer";
+    EXPECT_FALSE(store.current().config);
+    EXPECT_TRUE(store.current().document.empty());
+    EXPECT_EQ(store.commit(keypad("other")), ConfigStore::CommitResult::WriteFailed);
+    EXPECT_NE(store.reset_credentials(), ConfigStore::CommitResult::Saved);
+    EXPECT_EQ(flash.writes + flash.erases, 0);
+    flash.failing_reads = {};
+    ASSERT_EQ(store.load().state, StoredConfig::State::Valid);
+    EXPECT_EQ(store.current().config->area, "new");
+    EXPECT_EQ(flash.slots, before);
+  }
+}
+
+TEST(ConfigStore, ASaveThatCannotBeReadBackKeepsTheOldConfiguration) {
+  MemoryConfigFlash flash;
+  ConfigStore store(flash, Role::Keypad);
+  store.load();
+  store.commit(keypad("old"));
+  flash.failing_reads = {0, 1};
+  EXPECT_EQ(store.commit(keypad("new")), ConfigStore::CommitResult::WriteFailed);
+  EXPECT_EQ(stored_area(flash), "old");
+}
+
 TEST(ConfigStore, TheLargestPossibleConfigurationFits) {
   NodeConfig config = config_of(example("actuator"), Role::Actuator);
   config.area = config.node_id = config.client_id = std::string(64, 'a');
@@ -160,7 +197,10 @@ TEST(ConfigStore, TheLargestPossibleConfigurationFits) {
   config.mqtt_brokers.clear();
   config.esp32->wifi_candidates.clear();
   for (int i = 0; i < 8; ++i) {
-    config.mqtt_brokers.push_back(BrokerEndpoint{"192.168.150.10" + std::to_string(i), 65535});
+    config.mqtt_brokers.push_back(BrokerEndpoint{
+        std::string(50, 'b') + "." + std::string(kMaxBrokerHostLength - 52, 'b') +
+            std::to_string(i),
+        65535});
     config.esp32->wifi_candidates.push_back(
         WifiCandidate{std::string(31, '"') + std::to_string(i), std::string(63, '\\')});
   }
@@ -181,15 +221,20 @@ TEST(ConfigStore, TheLargestPossibleConfigurationFits) {
   EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
   EXPECT_EQ(ConfigStore(flash, Role::Actuator).load().state, StoredConfig::State::Valid);
 
-  // Control characters in network names take six bytes each. Even that fits.
+  // Control characters in network names take six bytes each. That is too much
+  // together with eight of the longest broker names: the stored configuration
+  // stays. With names of ordinary length even that fits.
   for (WifiCandidate& candidate : config.esp32->wifi_candidates) {
     candidate.ssid = std::string(31, '\x01') + candidate.ssid.back();
   }
-  EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
-
-  // Should a later version allow more, the stored configuration stays.
-  config.area = std::string(kMaxStoredConfigBytes, 'a');
+  ASSERT_TRUE(validate_node_config(config, Platform::Esp32).empty());
   EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::TooLarge);
+  EXPECT_NE(ConfigStore(flash, Role::Actuator).load().config->esp32->wifi_candidates[0].ssid,
+            config.esp32->wifi_candidates[0].ssid);
+  for (std::size_t i = 0; i < config.mqtt_brokers.size(); ++i) {
+    config.mqtt_brokers[i].host = "opengate-pi" + std::to_string(i) + ".local";
+  }
+  EXPECT_EQ(store.commit(config), ConfigStore::CommitResult::Saved);
   EXPECT_EQ(ConfigStore(flash, Role::Actuator).load().state, StoredConfig::State::Valid);
 }
 
@@ -257,6 +302,36 @@ TEST(ConfigForm, DefaultsAndSecretsAgreeWithTheConfigurationModel) {
             << field.name;
       }
     }
+  }
+}
+
+TEST(ConfigForm, ANewDeviceStartsWithThePinsOfTheSite) {
+  for (const auto& [role, name, pins] :
+       {std::tuple(Role::Keypad, "keypad",
+                   Json{{"row_gpios", {5, 6, 7, 9}},
+                        {"column_gpios", {21, 20, 10}},
+                        {"backlight_gpio", 8}}),
+        std::tuple(Role::Actuator, "actuator", Json{{"tx_gpio", 1}})}) {
+    Json filled_in = Json::object();
+    for (const Json& field : config_fields_to_json(role)) {
+      if (const Json* value = json_member(field, "prefill")) {
+        filled_in[field["name"].get<std::string>()] = *value;
+        EXPECT_EQ(field["required"], Json(true)) << "it counts only once it is saved";
+        EXPECT_EQ(json_member(field, "default"), nullptr);
+      }
+    }
+    EXPECT_EQ(filled_in, pins);
+    // Saved as they are, they are accepted.
+    Json document = example(name);
+    document.update(filled_in);
+    EXPECT_TRUE(parse_node_config(document, role, Platform::Esp32).ok()) << name;
+    // Pins that somebody has saved are shown instead.
+    EXPECT_EQ(config_public_view(Json::object(), role)["values"].size(), 2u);
+    Json own = example(name);
+    own[role == Role::Keypad ? "backlight_gpio" : "tx_gpio"] = 4;
+    EXPECT_EQ(config_public_view(own, role)["values"]
+                                [role == Role::Keypad ? "backlight_gpio" : "tx_gpio"],
+              Json(4));
   }
 }
 

@@ -49,6 +49,17 @@ TEST(Text, Ipv4AndHostNames) {
   }
   EXPECT_FALSE(is_hostname(std::string(64, 'a')));
   EXPECT_TRUE(is_hostname(std::string(63, 'a')));
+  for (const char* good : {"opengate-pi5.local", "192.168.50.10", "0.pool.ntp.org", "a"}) {
+    EXPECT_TRUE(is_host(good)) << good;
+  }
+  // Only digits and dots: meant as an address, so it must be one.
+  for (const char* bad : {"", ".", "1.2.3", "256.1.1.1", "192.168.50.010", "a b", "::1"}) {
+    EXPECT_FALSE(is_host(bad)) << bad;
+  }
+  EXPECT_TRUE(equal_ignoring_case("OpenGate-Pi5.LOCAL", "opengate-pi5.local"));
+  EXPECT_TRUE(equal_ignoring_case("", ""));
+  EXPECT_FALSE(equal_ignoring_case("a", "ab"));
+  EXPECT_FALSE(equal_ignoring_case("@", "`")) << "only letters have two cases";
 }
 
 TEST(Topics, Identifiers) {
