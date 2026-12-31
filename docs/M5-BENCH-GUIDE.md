@@ -91,7 +91,7 @@ module GND  ── GND of the board             module VCC  ── its own suppl
 
 ## 3. Pi 5
 
-Update the installation as described in [config/README.md](../config/README.md): build, `cmake --install`, and copy the three units again, because they changed. If the broker's configuration still names the Pi's address, replace its `listener` lines as described in [projects/mqtt-broker](../projects/mqtt-broker/README.md) ("Changing an existing installation"). Then, from the repository:
+Install or update the Pi with `./install.sh`, as described in [INSTALL-PI5.md](INSTALL-PI5.md). Then, from the repository:
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |

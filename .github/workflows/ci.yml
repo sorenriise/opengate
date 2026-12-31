@@ -2,8 +2,8 @@
 #   host      CMake/CTest on Linux x86-64, Linux arm64 (as on the Pi 5) and macOS,
 #             including the integration tests against an isolated Mosquitto broker
 #             that the tests start themselves on 127.0.0.1 with a generated password
-#   pi        the documented installation of the broker and the services on
-#             Linux arm64 under systemd, with crashes and restarts
+#   pi        install.sh on Linux arm64 under systemd, on Debian 13 (which Raspberry
+#             Pi OS is based on) and Ubuntu 24.04, with crashes and restarts
 #   firmware  the ESP32-C3 PlatformIO projects: C++17 flags, shared sources and
 #             the contents of the linked images
 # No hardware, site credentials or deployed broker are involved; nothing is
@@ -93,32 +93,58 @@ jobs:
           exit 0
 
   pi:
-    name: Pi services under systemd
+    name: Pi installation (${{ matrix.system }})
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [debian-13, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v7
-      - name: Install the packages the instructions name
+      # Ubuntu is the runner itself. Debian runs in a container with its own
+      # systemd and, as on a Pi, an ordinary user who may use sudo.
+      - name: Start Debian 13
+        if: matrix.system == 'debian-13'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake libmosquitto-dev mosquitto mosquitto-clients avahi-daemon
-      - name: Build
+          docker build --tag pi - << 'EOF'
+          FROM debian:trixie
+          RUN apt-get update && apt-get install -y systemd systemd-sysv dbus sudo git python3 iproute2
+          RUN useradd --create-home --shell /bin/bash pi && echo 'pi ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/pi
+          CMD ["/sbin/init"]
+          EOF
+          docker run --detach --name pi --hostname opengate-ci --privileged --tmpfs /run --tmpfs /tmp:exec pi
+          docker cp . pi:/home/pi/opengate
+          docker exec pi chown -R pi:pi /home/pi/opengate
+          timeout 60 docker exec pi systemctl is-system-running --wait || true
+      - name: Install with install.sh, install again, then crash and restart everything
         run: |
-          cmake -S . -B build/release -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build/release --parallel
-      - name: Install as documented, then crash and restart everything
-        run: sudo scripts/test-pi-install.sh --throwaway-machine 2>&1 | tee install.log
+          if [ "${{ matrix.system }}" = debian-13 ]; then
+            docker exec --user pi --workdir /home/pi/opengate pi sudo scripts/test-pi-install.sh --throwaway-machine
+          else
+            sudo scripts/test-pi-install.sh --throwaway-machine
+          fi 2>&1 | tee install.log
       - name: Report result
         if: always()
         run: |
           [ -f install.log ] || exit 0
           passed="$(grep -c '^ok:' install.log || true)"
           failed="$(grep '^FAIL' install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
-          echo "::notice title=Pi installation::$passed checks passed; failed: ${failed:-none}"
+          tests="$(grep -E 'tests passed|Total Test time' install.log | head -n 2 | tr '\n' ' ' || true)"
+          run=()
+          [ "${{ matrix.system }}" != debian-13 ] || run=(docker exec pi)
+          broker="$("${run[@]}" /usr/sbin/mosquitto -h | head -n 1 || true)"
+          compiler="$("${run[@]}" c++ --version | head -n 1 || true)"
+          echo "::notice title=Pi installation (${{ matrix.system }})::$tests; $passed checks passed; $broker; $compiler; $(uname -m)"
+          [ -z "$failed" ] || echo "::notice title=Expected and other failures (${{ matrix.system }})::$failed"
       - name: Show failure details
         if: failure()
         run: |
+          details="$(tail -n 40 install.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          echo "::error title=Pi installation, last lines (${{ matrix.system }})::$details"
+          run=()
+          [ "${{ matrix.system }}" != debian-13 ] || run=(docker exec pi)
           for unit in mosquitto avahi-daemon opengate-logger opengate-validator opengate-code-manager; do
-            sudo journalctl --no-pager -u "$unit" -n 40 || true
+            "${run[@]}" sudo journalctl --no-pager -u "$unit" -n 40 || true
           done
 
   firmware:

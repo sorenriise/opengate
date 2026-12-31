@@ -1,4 +1,4 @@
-# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.4)
+# REQ-MQTT-BROKER.md — MQTT Broker Configuration (v0.5)
 
 ## 1. Purpose and scope
 
@@ -18,11 +18,11 @@ The Logger's exclusion of credential topics and raw keypad input remains enforce
 
 ## 3. System service
 
-Run Mosquitto as a systemd system service on the Pi:
+Run Mosquitto as a systemd system service on the Pi. `install.sh` sets up everything in this section and in §4; the guide is [INSTALL-PI5.md](INSTALL-PI5.md).
 
-* Install it from the Raspberry Pi OS packages: `sudo apt install mosquitto mosquitto-clients`. The package provides `mosquitto.service`, which runs the broker as the unprivileged `mosquitto` user with `/etc/mosquitto/mosquitto.conf`.
-* Enable it at boot and start it: `sudo systemctl enable --now mosquitto`.
-* Restart it automatically after any exit, with a short delay, using a drop-in `/etc/systemd/system/mosquitto.service.d/opengate.conf`:
+* It comes from the Raspberry Pi OS packages. The package provides `mosquitto.service`, which runs the broker as the unprivileged `mosquitto` user with `/etc/mosquitto/mosquitto.conf`.
+* It is enabled at boot.
+* It restarts automatically after any exit, with a short delay, by the drop-in `/etc/systemd/system/mosquitto.service.d/opengate.conf`:
 
   ```ini
   [Service]
@@ -30,15 +30,13 @@ Run Mosquitto as a systemd system service on the Pi:
   RestartSec=2
   ```
 
-  Then run `sudo systemctl daemon-reload && sudo systemctl restart mosquitto`.
 * The OpenGate Pi services (Validator, Code Manager, Logger) are separate systemd units with `After=mosquitto.service network-online.target` and `Wants=mosquitto.service`. Use `Wants`, not `Requires`, so they keep running and reconnect by themselves when the broker restarts.
-* Check status with `systemctl status mosquitto` and logs with `journalctl -u mosquitto`.
 
 **Name instead of a fixed address.** The Pi's LAN address may be assigned by DHCP and may change. The ESP32 nodes find the broker by the Pi's mDNS name, `<host name>.local`, for example `opengate-pi5.local`; the services on the Pi use `127.0.0.1` or `localhost`. Avahi (`avahi-daemon`, part of Raspberry Pi OS) answers for the name. The host name must be unique in the network: on a conflict Avahi calls the Pi `<host name>-2.local`, and the nodes would find the other device. Multicast must reach the Pi from the nodes: the same subnet, and no client isolation in the access point. Where that is impossible, a node's `mqtt_brokers` can hold a fixed address instead of or after the name.
 
 ## 4. Broker configuration
 
-Install the following as the complete broker configuration (replace the distribution's default `/etc/mosquitto/mosquitto.conf`, keeping a backup). It needs no change for a site.
+The following is the complete broker configuration. It replaces the distribution's `/etc/mosquitto/mosquitto.conf`, which is kept as a backup, and needs no change for a site.
 
 ```conf
 # /etc/mosquitto/mosquitto.conf — OpenGate v1
@@ -70,7 +68,7 @@ log_type notice
 | --- | --- | --- |
 | Listener | TCP 1883 on `0.0.0.0`: all IPv4 addresses of the Pi, loopback included | A listener bound to one address stops being reachable when the address changes, and Mosquitto's `bind_interface` looks up the address only at the start. The broker is therefore reachable from every network the Pi is in, still only with the login. Do not connect the Pi to a public or guest network. If it must be, block port 1883 there with a firewall, or give the Pi a fixed LAN address and use two listeners, one on that address and one on `127.0.0.1`. |
 | `allow_anonymous` | `false` | Every client logs in with the shared site account. |
-| `password_file` | `/etc/mosquitto/passwd` | One account, created with `sudo mosquitto_passwd -c /etc/mosquitto/passwd opengate`. |
+| `password_file` | `/etc/mosquitto/passwd` | One account, `opengate`, created with `mosquitto_passwd`. |
 | ACL file | None | No topic separation in v1 (§2). |
 | `persistence` | `true`, saved every 60 s and on clean shutdown | Keeps retained status, inventory and actuator state across restarts. A crash may lose up to 60 s of retained changes; nodes republish status and inventory on reconnect, so this is acceptable. |
 | `max_packet_size` | `4096` | §5. Larger packets cause the broker to disconnect the sender. |

@@ -114,7 +114,7 @@ cmake --build build/host --parallel
 ctest --test-dir build/host --output-on-failure
 ```
 
-For the Pi installation use the same root native build in Release mode and install only the production services and appropriate example/config files. Provide documented CMake targets/install rules (and optional thin Make wrapper). Configure the integration suite to start/stop an isolated local broker, not a deployed broker.
+For the Pi installation use the same root native build in Release mode and install only the production services and appropriate example/config files. `install.sh` does this in one step, after running all tests ([INSTALL-PI5.md](INSTALL-PI5.md)). Configure the integration suite to start/stop an isolated local broker, not a deployed broker.
 
 **MCU (VS Code + PlatformIO):** open `projects/keypad` or `projects/actuator` directly as a PlatformIO project in VS Code; a multi-root workspace may expose both projects, native sources and shared libraries without merging the firmware targets. Each project declares its own board environment and includes both in-repository libraries as local linked dependencies using `lib_deps`. Prefer PlatformIO's `symlink://` package mechanism, referencing the original library directories using relative paths or a supported project-directory variable (no developer-specific absolute paths). Each PlatformIO library has a `library.json` manifest with name/version and standard `include/` and `src/` directories. CMake and PlatformIO compile the same core source files. Validate the local links, including rebuilding after a core edit from either MCU project, early in M0.
 

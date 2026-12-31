@@ -11,7 +11,7 @@ Test the bare board: **no transmitter, no keypad and no gate wiring attached.** 
 * An ESP32-C3 Super Mini with 4 MB flash and a USB cable that carries data.
 * A computer with this repository and PlatformIO Core 6.2.0 ([README](../README.md#esp32-firmware-builds-keypad-and-actuator)).
 * A phone or a second computer with Wi-Fi.
-* A 2.4 GHz WPA2/WPA3 network that you may switch off, with a Mosquitto broker as in [projects/mqtt-broker](../projects/mqtt-broker/README.md) and Internet access for NTP. It must not use 192.168.1.0/24, which is the board's setup network.
+* A 2.4 GHz WPA2/WPA3 network that you may switch off, with the Pi's broker ([INSTALL-PI5.md](INSTALL-PI5.md)) and Internet access for NTP. It must not use 192.168.1.0/24, which is the board's setup network.
 * On the broker machine, a window that shows what the board publishes:
 
   ```sh

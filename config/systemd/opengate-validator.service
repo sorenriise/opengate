@@ -1,6 +1,6 @@
 # /etc/systemd/system/opengate-validator.service
-# Sample unit (docs/REQ-MQTT-BROKER.md §3, docs/REQ-NODE-CONFIGURATION.md §3).
-# Installation steps: config/README.md.
+# Installed by install.sh (docs/INSTALL-PI5.md). Requirements:
+# docs/REQ-MQTT-BROKER.md §3, docs/REQ-NODE-CONFIGURATION.md §3.
 [Unit]
 Description=OpenGate Keycode Validator
 Documentation=https://github.com/sorenriise/opengate
