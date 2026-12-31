@@ -1,16 +1,16 @@
-# 1C · Split Code Manager over LoRa
+# 1C · Split the Code Manager across two Heltec boards
 
-The [third part of Phase 1](REQ-CREDENTIAL-MANAGEMENT.md) replaces the direct Internet path at the gate. It preserves the [1B cloud API, snapshots and local MQTT protocol](REQ-CODE-DISTRIBUTION.md). No public Internet route or external DNS is required at the gate.
+The [third part of Phase 1](REQ-CREDENTIAL-MANAGEMENT.md) introduces the Heltec port and splits the single Phase 1B Pi 5 Code Manager into two firmware projects connected by LoRa. It preserves the [1B cloud API, snapshots and local MQTT protocol](REQ-CODE-DISTRIBUTION.md). No public Internet route or external DNS is required at the gate.
 
 ## 1. Deployment
 
 | Component | Connections | Authority and duties |
 | --- | --- | --- |
-| Internet bridge | ESP32-S3 + SX1262, Internet Wi-Fi, HTTPS/WSS and LoRa | Owns the scoped cloud device credential, retrieves and verifies snapshots, sends changes, serves repairs and forwards gate observations. No gate broker login. |
-| Gate Code Manager | ESP32-S3 + SX1262, LoRa and private gate Wi-Fi | Owns the local broker identity. Reassembles, verifies and stages snapshots, announces the local index, publishes blocks and compares Validator inventories. No cloud token. |
+| Internet bridge | Heltec ESP32-S3 + SX1262, Internet Wi-Fi, HTTPS/WSS and LoRa | Owns the scoped cloud device credential, retrieves and verifies snapshots, sends changes, serves repairs and forwards gate observations. No gate broker login. |
+| Gate Code Manager | Heltec ESP32-S3 + SX1262, LoRa and private gate Wi-Fi | Owns the local broker identity. Reassembles, verifies and stages snapshots, announces the local index, publishes blocks and compares Validator inventories. No cloud token. |
 | Pi 5 and other gate nodes | Private gate LAN only | Existing broker, Keycode Validator, actuator and keypad continue the 1B contract. No radio protocol in the Validator. |
 
-Use the Heltec boards and Arduino/PlatformIO C++17 with a shared portable snapshot library. Start with one paired bridge and gate per area. Provide a host simulation with two independent processes and a lossy duplex channel. During cutover stop the direct publisher before starting the gate half. Preserve site, area, revision history and the installed table. Never run parallel authoritative managers.
+Build both firmware projects in C++17 with Arduino and PlatformIO. Extract reusable snapshot logic from the Pi implementation during 1C and test it against the 1B fixtures. Use the compact radio messages below for the link between boards. Keep the full MQTT hash arrays on the gate LAN. Start with one paired bridge and gate per area. Provide a host simulation with two independent processes and a lossy duplex channel. During cutover stop and disable the Pi Code Manager service before enabling the gate board as the MQTT publisher. Revoke the old cloud credential and provision a separate one for the bridge. Keep the Pi broker and Keycode Validator running. Preserve site, area, revision history and the installed table. Never run parallel authoritative managers.
 
 ## 2. Application protocol
 
@@ -41,7 +41,7 @@ Maintain separate last successful cloud check, radio contact and live Validator 
 
 ## 4. Exit tests
 
-1. With the gate WAN physically disconnected, provision an empty gate, update one block and remove the last PIN in another. Verify live local installation and confirmation back to the website. Verify the bridge never talks to MQTT and the gate never contacts the public API.
+1. Migrate a working 1B installation and verify that rebooting the Pi does not restart its Code Manager or lose installed PINs. With the gate WAN physically disconnected, provision an empty gate, update one block and remove the last PIN in another. Verify live local installation and confirmation back to the website. Verify the bridge never talks to MQTT and the gate never contacts the public API.
 2. Inject dropped, delayed, reordered, duplicated and corrupted frames, a missed change and a missed index. Restart each peer during transfer. Test a superseded revision and prolonged outages on either side. Verify continued admission against installed data when time is valid, successful eventual repair and no stale rollback.
 3. Exercise unauthorized peers, replay, invalid fragments, buffer exhaustion and interrupted key provisioning. Confirm no raw credentials in telemetry and no partial block installation.
 4. Test cold boot with valid RTC, invalid RTC, stale time reply, radio recovery and loss of holdover. Confirm command freshness checks remain unchanged. A gate with invalid time must not open.
