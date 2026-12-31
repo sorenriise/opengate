@@ -5,8 +5,8 @@
 | Phase | Deliverable | Requirements |
 | --- | --- | --- |
 | 1A | Deployable website at `opengate.page`, administrator PIN management and members viewing their own codes | [Cloudflare deployment and accounts](REQ-WEB-DEPLOYMENT-ACCOUNTS.md) and [website §§1–3](REQ-RESIDENT-APPLICATION.md) |
-| 1B | Internet-connected Code Manager, immediate block updates and 15-minute index repair | [Code distribution](REQ-CODE-DISTRIBUTION.md) |
-| 1C | Split Internet bridge and offline gate manager over LoRa | [LoRa split](REQ-CODE-MANAGER-LORA.md) |
+| 1B | Single Raspberry Pi 5 Code Manager, immediate block updates and 15-minute index repair | [Code distribution](REQ-CODE-DISTRIBUTION.md) |
+| 1C | Two Heltec boards linked by LoRa for the Internet bridge and offline gate manager | [LoRa split](REQ-CODE-MANAGER-LORA.md) |
 | 2 | Visitor invitations and signed QR presentation | [Website §4](REQ-RESIDENT-APPLICATION.md), [visitor passes](REQ-VISITOR-PASS.md) and [signed credential](REQ-SIGNED-QR-CREDENTIAL.md) |
 | 2 | Gate-side QR access, independent of PIN distribution | [QR reader](REQ-QR-READER.md) and [Pi 5 QR Validator](REQ-QR-VALIDATOR.md) |
 | 2, optional | Save to phone Wallet and request a fallback PIN | [Wallet integration](REQ-WALLET-INTEGRATION.md) and [visitor passes §4](REQ-VISITOR-PASS.md) |
@@ -14,8 +14,8 @@
 ## 1. Delivery order and responsibilities
 
 1. **1A.** Deliver the Rust Worker, D1 migrations, responsive UI, invitation-only accounts and audit. Store desired PIN changes and durable distribution work. Use simulated gate confirmations only in tests. In production show pending installation until a real manager reports it.
-2. **1B.** Connect one C++17 Code Manager to the cloud API over Wi-Fi. Verify prompt pushes, missed-update recovery and end-to-end installation reporting on a private broker. This is a usable deployment for a connected gate.
-3. **1C.** Move cloud access to the Internet-connected ESP32 bridge. Qualify LoRa transfer and local timekeeping at a gate without Internet. Retain the same website API, table layout and managed MQTT protocol. Sites with Internet can keep 1B.
+2. **1B.** Run the connected C++17 module in one Pi 5 Code Manager process with direct Wi-Fi Internet access and local MQTT. No firmware or split is required. Verify prompt pushes, missed-update recovery and end-to-end installation reporting on a private broker. This is a usable deployment for a connected gate.
+3. **1C.** Port the Code Manager to two Heltec ESP32-S3 + SX1262 boards. Split cloud access and local MQTT between the Internet bridge and gate board. Qualify LoRa transfer and local timekeeping at a gate without Internet. Retain the same website API, table layout and managed MQTT protocol. Sites with Internet can keep 1B.
 4. **Phase 2.** Keep all QR features in this phase. Prove issuer and validator interoperability with the shared fixture. Integrate the reader, shared actuator and keypad indication on an isolated bench. Enable visitor passes only for commissioned gates. Add the optional capabilities independently.
 
 The management service owns HOA records and exposes HTTPS interfaces. Admission remains local during a website outage. On the private broker, the Code Manager alone synchronizes PIN blocks with the Keycode Validator. The separate QR Validator checks signed tokens offline. Both publish the existing open command. No browser, public API, Wallet or messaging service receives broker credentials or issues commands.
