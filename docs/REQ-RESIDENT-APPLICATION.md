@@ -1,10 +1,11 @@
 # HOA administration and member website
 
-**Proposed post-v1 requirements, draft 0.3.** Follow the [two-phase plan](REQ-CREDENTIAL-MANAGEMENT.md). Deliver a responsive HTTPS website for desktop and mobile. Installation as a PWA is optional. Neither release requires a native app.
+**Proposed post-v1 requirements, draft 0.4.** Follow the [two-phase plan](REQ-CREDENTIAL-MANAGEMENT.md). Deliver a responsive HTTPS website for desktop and mobile. Installation as a PWA is optional. Neither release requires a native app.
 
 ## 1. Phase 1A screens
 
-- **Sign in.** Identify the active site and member, offer authorized site switching and logout. Recheck membership server-side on every operation. Require administrator MFA. Display eligible invitations for explicit acceptance after verified sign-in. Follow the [1A enrollment and recovery rules](REQ-WEB-DEPLOYMENT-ACCOUNTS.md).
+- **Sign in.** Start at `/sign-in` and redirect to Descope for a one-time code sent by email. Administrators also verify an authenticator-app code. Descope handles code entry. After the Worker validates the callback, show eligible invitations for explicit acceptance. A verified user with no active membership or invitation gets no HOA data.
+- **Account and site.** Identify the active site and member, offer authorized site switching and logout, and recheck membership server-side on every operation. Require administrator MFA before showing administrator data. For sensitive operations prompt again when the five-minute MFA window expires. Follow the [1A enrollment and recovery rules](REQ-WEB-DEPLOYMENT-ACCOUNTS.md).
 - **My codes.** List only the signed-in member's assigned, non-revoked PINs, grouped by site and gate. Display gate label, masked PIN, distribution status and last confirmation time. Reveal on an explicit action. Preserve leading zeros. Show a separate instruction to press `#` for 4–5 digits and to enter six digits without a terminator. Provide clear empty, pending and unavailable states. Members cannot edit codes or manage other accounts.
 - **Administration.** Within the selected site, find a household and member, invite an individual, resend or cancel a pending invitation, maintain memberships and allowed gates, and inspect masked assignments. Issue, import, explicitly reveal, replace or revoke a code. Confirm the owner and gate before changes. Show pending, confirmed, failed and stale distribution information separately from the website record. Warn about unconfirmed removals. Provide a credential-free change history.
 - Keep all visitor, invitation, QR and Wallet controls and endpoints out of Phase 1. Never expose MQTT or a remote open action. Before [1B](REQ-CODE-DISTRIBUTION.md) connects a live manager, display changes as saved and awaiting gate connection. No simulated installation in production.
@@ -41,7 +42,7 @@ Use integer UTC epoch milliseconds for API timestamps. Require a revision on upd
 
 Cache only versioned public application assets. Exclude protected API responses, codes and account data from persistent browser caches. Mask secrets on backgrounding and clear private views on logout or account change. Recheck permission before redisplay. Offline, show a clear status. Never queue an administrative change offline.
 
-Test desktop, narrow mobile screens, keyboard navigation, interrupted requests, expired sessions, Back navigation after logout and account switching on one device. Verify direct API isolation between two members of one household and another site. Test every member write attempt, removal of an administrator's privileges and duplicate submissions. Complete issue → reveal → replace → revoke with a simulated distribution adapter and no Phase 2 dependencies.
+Test sign-in through the hosted Descope flow, cancelled MFA, return to the original site after reauthentication and failure of the identity service. Keep new logins and operations requiring fresh MFA unavailable during an outage. Verify that website sign-in failure produces no gate updates. Test desktop, narrow mobile screens, keyboard navigation, interrupted requests, expired sessions, Back navigation after logout and account switching on one device. Verify direct API isolation between two members of one household and another site. Test every member write attempt, removal of an administrator's privileges and duplicate submissions. Complete issue → reveal → replace → revoke with a simulated distribution adapter and no Phase 2 dependencies.
 
 ## 4. Phase 2 visitor experience and API
 
