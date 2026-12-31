@@ -1,4 +1,4 @@
-# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.13)
+# IMPLEMENTATION-PLAN.md — OpenGate v1 (v1.14)
 
 ## 1. First implementation and future target
 
@@ -254,7 +254,7 @@ Keep generated native build directories, PlatformIO `.pio/` directories, per-dev
   * **Broker by name.** Requested after the first bench tests: the nodes reach the broker by the Pi's mDNS name, and the broker listens on all addresses, so no address is fixed. The lookup is the network stack's one-shot multicast query, on the MQTT library's own task (`BrokerClient` in `opengate/arduino/esp_mqtt_transport.h`). The framework's lookup was replaced because it hides a missing name behind a timeout.
   * **Overview.** Counters for entries, keys, transmissions and faults, the longest time between key scans, the longest pause of the main loop, and the measured length of the last sequence. Never which keys were pressed.
   * **Pi services.** `scripts/check-pi-services.sh` checks an installation and, on request, kills and restarts everything. CI runs the documented installation under systemd on Linux arm64 (`scripts/test-pi-install.sh`). This showed that a service with an invalid configuration was restarted forever; the units no longer check it in `ExecStartPre`, where systemd ignores the exit status that prevents a restart.
-* Wiring, electrical checks and the tests for the exit are in [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md). **They have not been done yet.**
+* Wiring, electrical checks and the tests for the exit are in [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md). On 2026-12-30 the project owner reported that all of them have been run and work, without measured values. **M5 is closed on this report.** Carried over: the backlight's circuit is still to be changed and its pin moved from GPIO 8 to GPIO 4, and the measured values are to be recorded with the M6 results.
 
 **Exit:** both PlatformIO firmware builds, documented electrical checks and hardware requirement tests pass on actual devices; Pi CMake-built services operate reliably on target. Unmeasured RF/electrical behaviors remain open, not claimed as verified.
 

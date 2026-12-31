@@ -1,6 +1,8 @@
-# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.4)
+# M5-BENCH-GUIDE.md — Wiring and tests of the keypad, the transmitter and the Pi (v1.5)
 
-These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. **None of it has been done yet.** Fill in the result column and keep the copy with the date, the boards and the firmware version.
+These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-PLAN.md) §3. They need real switches, a real transmit pin and a real Pi, which the host tests cannot show. For a new board or a changed circuit, go through the steps again: fill in the result column and keep the copy with the date, the boards and the firmware version.
+
+**Status:** on 2026-12-30 the project owner reported that all tests have been run and work. No measured values were reported, and the backlight's hardware is still to be changed; see [Results on record](#results-on-record).
 
 **Bench only.** From M5 on, the actuator firmware really transmits. Until M6 is finished, no receiver that can move a gate may be in range or connected, including the one in the gate itself. The two access codes of the stub Code Manager are printed in this repository.
 
@@ -9,7 +11,7 @@ These checks close the M5 exit gate of the [implementation plan](IMPLEMENTATION-
 * Two ESP32-C3 Super Mini boards that passed the [M4 checklist](M4-BENCH-CHECKLIST.md), the Pi 5, and the test network with its broker.
 * The 3x4 keypad with its backlight, the 310 MHz OOK transmitter module, and the data sheets of both.
 * A multimeter. A logic analyzer or an oscilloscope for the transmit pin; a cheap 8-channel USB analyzer at 1 MHz or more is enough.
-* Resistors: 10 kΩ, and what the backlight needs. A small logic-level N-channel MOSFET for the backlight (one that switches fully at 3.3 V).
+* Resistors: 10 kΩ, and what the backlight needs. For the backlight a transistor: a small logic-level N-channel MOSFET (one that switches fully at 3.3 V) on GPIO 8, or an NPN transistor on GPIO 4 (section 2).
 * On the broker machine, a window with everything that is published, including the entered codes. Use it with the test codes only:
 
   ```sh
@@ -47,7 +49,7 @@ Complete the table with your wires, and correct the pins if yours differ:
 | Column 1 (keys 1 4 7 *) | 21 | |
 | Column 2 (keys 2 5 8 0) | 20 | |
 | Column 3 (keys 3 6 9 #) | 10 | |
-| Backlight switch | 8 | |
+| Backlight switch | 8 (pre-filled); to be moved to 4 | |
 | Transmitter DATA (second board) | 1 | |
 
 ## 2. Wiring
@@ -74,6 +76,19 @@ With this circuit the light is on when the pin is HIGH; choose HIGH in the Confi
 * If the keypad module has its own circuit for the light, check it: connect it to GPIO 8, hold RESET and measure GPIO 8 against GND. It must be at least 2.5 V.
 * The blue LED on the board is on the same pin and does the opposite: it is lit while the light is off.
 * Measure the current of the backlight once and compare it with the transistor's rating.
+
+**Backlight on GPIO 4 (planned change).** GPIO 4 has no second use while the chip starts, so an ordinary NPN transistor (2N3904, BC547, 2N2222) is enough and loading firmware over USB no longer depends on this circuit:
+
+```text
+backlight supply + ──[series resistor as the keypad needs]── LED + ... LED − ── collector
+GPIO 4 ──[1 kΩ]── base          base ──[10 kΩ]── GND            emitter ── GND
+```
+
+* The 10 kΩ go to GND here. The light stays dark until the firmware switches it on. Remove the 10 kΩ to 3.3 V of the circuit for GPIO 8.
+* The pin gives the base about 2.5 mA, enough for a backlight of up to about 25 mA. For more current use the MOSFET, with its 10 kΩ to GND.
+* The order of the transistor's legs differs between types: check its data sheet.
+* The setup form still pre-fills 8, and a configured board keeps its saved pin. Set **Backlight GPIO** to 4 in the Configuration tab, with HIGH for on, and save.
+* Afterwards repeat steps 6 and 11, and install the firmware once over USB as in step 6a.
 
 **Transmitter.**
 
@@ -167,6 +182,17 @@ The clock of the board is a crystal: 330 µs (0.1 %) more or less would already 
 | 25 | Measure the module's supply current idle and transmitting. | As in its data sheet; idle means no carrier. | |
 | 26 | Look at the signal with an SDR or a spectrum analyzer: idle, during a sequence, and while the board starts. | A carrier at 310 MHz only during the HIGH parts. Write down the frequency. | |
 | 27 | Test a receiver of the same type as the gate's, **on the bench, with nothing connected to its relay**. | It reacts to the right RF key and not to another one. If not, the timing defaults need correcting: they come from the specification and were never measured on a receiver. | |
+
+## Results on record
+
+| Date | What | Result |
+| --- | --- | --- |
+| 2026-12-30 | All tests of this guide, with the M5 software (pull request 21) | The project owner reported that all have been run and work. Firmware version and measured values were not given. |
+
+Still open:
+
+* **Backlight hardware.** The change of its circuit and the move from GPIO 8 to GPIO 4 (section 2) are not done. The project owner accepts the present state for now. The light has to be tested again after the change.
+* **Measured values.** The report below is not filled in. The longest time between key scans, the pulse times of the RF sequence and the carrier frequency are therefore not on record. M6 asks for them ([implementation plan](IMPLEMENTATION-PLAN.md) §3).
 
 ## Report
 

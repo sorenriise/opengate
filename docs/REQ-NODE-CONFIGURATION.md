@@ -1,4 +1,4 @@
-# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.13)
+# REQ-NODE-CONFIGURATION.md — Node Configuration Contract (v1.14)
 
 ## 1. Scope
 
@@ -10,7 +10,7 @@ Configuration is administrative and local, not an MQTT credential-block update o
 
 This section and §3 enumerate the complete v1 operator-facing configuration schema identified in the current specifications. Every configuration field has a concrete sample value (including fields that require installer input), in addition to its type, actual default or entry policy, and validation requirements. §6 lists fixed operating values so they are not accidentally exposed as editable configuration. §7 lists settings whose exact values remain unspecified.
 
-**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. **Pre-filled** means that the setup form of a device without a stored value already contains this value, and the installer can change it; it takes effect only when the form is saved, and a configuration without the field stays invalid. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO values are the site's planned wiring; they are not yet confirmed on hardware. No sample secret or working production RF key may be provisioned automatically.
+**Defaults and samples:** An actual default is the value automatically applied to a missing defaultable field. **Installer supplied** means the user must enter or explicitly confirm a valid site-specific value. **Sample value** is a concrete format example (using JSON notation for application fields); for an installer-supplied field it is a suggested placeholder, **not** a silent runtime fallback. **Pre-filled** means that the setup form of a device without a stored value already contains this value, and the installer can change it; it takes effect only when the form is saved, and a configuration without the field stays invalid. `Generated` means assigned by the device; `Fixed` means defined by the role, protocol or firmware. All times use the indicated units. Never replace an explicitly invalid value with a default. The samples describe an illustrative `main` installation and use placeholder credentials, addresses, identities, GPIOs and a synthetic RF value. Replace credentials and RF key, confirm identities and network addresses, and verify actual wiring before commissioning. The GPIO values are the site's wiring; the project owner reported on 2026-12-30 that the bench tests work with it. The backlight is to move to another pin (§3.1). No sample secret or working production RF key may be provisioned automatically.
 
 Use the following names in the logical schema (nested structures are allowed in the UI, but the file representation uses these names). Required values without defaults must be supplied by the installer. Reject wrong types, unknown keys, invalid lengths, duplicate candidate entries and unsupported schema versions; do not start operational processing with invalid configuration. Normalize no secrets; do not silently truncate strings. Field validation must not rely on successful external DNS, Wi-Fi or MQTT connectivity.
 
@@ -74,7 +74,7 @@ Every application node inherits §2.1 plus the platform-specific subset (§2.2 f
 
 ### 3.1. Keypad (ESP32-C3 Super Mini)
 
-Role: `keypad` (fixed). The GPIO assignments below are the site's wiring (decided 2026-12-27) and are pre-filled in the setup form. Confirm them against the actual wiring before saving. GPIO 8 and 9 also select how the chip starts, and 20 and 21 are the loader's serial port, so the wiring has to follow [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2.
+Role: `keypad` (fixed). The GPIO assignments below are the site's wiring (decided 2026-12-27) and are pre-filled in the setup form. Confirm them against the actual wiring before saving. The backlight is planned to move from GPIO 8 to GPIO 4; the pre-filled value is still 8. GPIO 8 and 9 also select how the chip starts, and 20 and 21 are the loader's serial port, so the wiring has to follow [M5-BENCH-GUIDE.md](M5-BENCH-GUIDE.md) §2.
 
 | Configuration field | Type | Default / entry policy | Sample value | Requirements |
 | --- | --- | --- | --- | --- |
@@ -261,7 +261,7 @@ These values are collected from the current behavior/wire requirements for imple
 | RF sequence limits | At most 20 frames, 1,500,000 µs in total, 1024 remembered command IDs |
 | RF supervision | Fault when a sequence ends more than 1 ms early, takes 100 ms longer than scheduled, or is not over by then |
 
-Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4; the project owner reported on 2026-12-23 that the M4 tests work on real hardware. The board profile and the RF values were chosen in M5 from the ESP32-C3 data sheet and driver source; they are not confirmed on hardware until the [M5 bench guide](M5-BENCH-GUIDE.md) is done.
+Source: [REQ-ESP32-COMMON.md](REQ-ESP32-COMMON.md) §§2–6. The timeouts, backoff, watchdog, HTTP, login, storage and OTA values were chosen in M4; the project owner reported on 2026-12-23 that the M4 tests work on real hardware. The board profile and the RF values were chosen in M5 from the ESP32-C3 data sheet and driver source; the project owner reported on 2026-12-30 that the tests of the [M5 bench guide](M5-BENCH-GUIDE.md) work, without measured values.
 
 ### 6.3. Keypad fixed input and feedback parameters
 
@@ -342,7 +342,7 @@ The following are implementation/deployment decisions or intentionally deferred 
 | --- | --- | --- |
 | MQTT keepalive, connection timeout and reconnect/backoff bounds | ESP32 and Pi applications | Nonblocking reconnect required; exact values not specified. |
 | Time-service settings on the Pi; LoRa and offline clock policy | Pi 5; ESP32 later | Managed by the operating system on the Pi. LoRa/extended offline clock policy deferred. ESP32 interval: §6.2. |
-| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the setup form is pre-filled with the site's GPIOs. To be confirmed with the [M5 bench guide](M5-BENCH-GUIDE.md). |
+| Confirmation of the board profile and RF limits | ESP32-C3 boards | Values in §6.2 and §3.2; the setup form is pre-filled with the site's GPIOs. Bench tests reported as working on 2026-12-30; measured values, and the backlight on GPIO 4, still to be recorded in the [M5 bench guide](M5-BENCH-GUIDE.md). |
 | Mosquitto version packaged for the Pi's OS | Pi 5 | Configuration checked on Mosquitto 2.0.18; confirm on the Pi in M1 ([REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md)). |
 | OpenGate Pi service unit names, restart delay, log levels/rotation | Pi 5 | Implementation/deployment settings; no exact defaults defined yet (broker service settings are in [REQ-MQTT-BROKER.md](REQ-MQTT-BROKER.md) §3). |
 | Periodic node heartbeat interval (if used beyond connect/LWT) | Application nodes | No exact interval defined in current architecture. |
