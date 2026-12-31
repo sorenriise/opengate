@@ -427,7 +427,7 @@ Pinned in the repository:
 | nlohmann/json | 3.12.0, archive SHA-256 pinned (host); release `include.zip` (firmware) | `libraries/opengate-core/CMakeLists.txt`, `projects/platformio-common.ini` | MIT |
 | espMqttClient | 1.7.3 (firmware; host tests pin the same commit) | `projects/platformio-common.ini`, `tests/CMakeLists.txt` | MIT |
 | AsyncTCP | 3.6.1 (required by espMqttClient's manifest; not compiled, see below) | `projects/platformio-common.ini` | LGPL-3.0 |
-| Mosquitto broker and libmosquitto | system package; verified with 2.0.18 | `install.sh` | EPL-2.0 / EDL-1.0 |
+| Mosquitto broker and libmosquitto | system package; verified with 2.0.18 and 2.0.21 | `install.sh` | EPL-2.0 / EDL-1.0 |
 
 **JSON.** All JSON goes through `opengate/json.h`, a small wrapper around
 nlohmann/json that never throws, limits input size and nesting depth, and
@@ -481,7 +481,7 @@ and reports tool versions and results as annotations on the run.
 | Pin drivers in the same emulator: key scans while the main loop is blocked for 3 s, an RF sequence that never ends, a crash | QEMU, which has no pins and no pulse peripheral, so no waveform; a one-time check, not part of the repository | A scan at least every 9 ms; fault after 430 ms; restarts |
 | Storage and mDNS calls in the same emulator: blank, stored and erased configuration, storage that was not initialized, two configurations of the largest size rewritten again and again, repeated registration of the name | QEMU; a one-time check, not part of the repository | As the node expects |
 | Broker by its `.local` name in the same emulator with a real network connection to Avahi and Mosquitto: lookup, a name that does not exist, the broker's machine changing its address | QEMU with a simulated Ethernet port in place of Wi-Fi; a one-time check, not part of the repository | Address found within 8 ms; a missing name reported after 7 s while the main loop never paused longer than 1.5 ms; connected again 0.5 s after the loss was noticed |
-| `install.sh`: first installation with all tests, installing again, an interrupted installation, a new password, an invalid configuration, a changed broker configuration; then refused login, killed services and broker, persistence, a client in a second network namespace that finds the broker by name before and after a change of the Pi's address | CI, Linux arm64 under systemd: Debian 13, which Raspberry Pi OS is based on, and Ubuntu 24.04 (`scripts/test-pi-install.sh`) | All checks pass |
+| `install.sh`: first installation with all tests, installing again, an interrupted installation, a new password, an invalid configuration, a changed broker configuration; then refused login, killed services and broker, persistence, a client in a second network namespace that finds the broker by name before and after a change of the Pi's address | CI, Linux arm64 under systemd: Debian 13, which Raspberry Pi OS is based on (GCC 14.2.0, Mosquitto 2.0.21), and Ubuntu 24.04 (`scripts/test-pi-install.sh`) | All checks pass (2026-12-30) |
 | ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
 | All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 487 of 487 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |

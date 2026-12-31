@@ -13,8 +13,8 @@ configuration. Nothing here contains a password.
 | `../../config/systemd/mosquitto.service.d/opengate.conf` | systemd drop-in: restart the broker after any exit. |
 | `../../scripts/test-broker.sh` | Starts and stops an isolated broker for tests and development. |
 
-Verified with Mosquitto 2.0.18 (Ubuntu 24.04) and the version of Debian 13, which
-Raspberry Pi OS is based on.
+Verified with Mosquitto 2.0.21 (Debian 13, which Raspberry Pi OS is based on) and
+2.0.18 (Ubuntu 24.04).
 
 Retained messages (status, inventories, state) are written to
 `/var/lib/mosquitto/` on a clean stop and every 60 seconds while running, so they
