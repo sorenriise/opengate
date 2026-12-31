@@ -1,6 +1,6 @@
 # HOA credential management and website implementation plan
 
-**Proposed post-v1 requirements, draft 0.3.** These website phases are separate from the [original milestones](IMPLEMENTATION-PLAN.md). Leave M5, v1 wire formats and the [Pi stub](REQ-CODE-MANAGER.md) unchanged.
+**Proposed post-v1 requirements, draft 0.4.** These website phases are separate from the [original milestones](IMPLEMENTATION-PLAN.md). Leave M5, v1 wire formats and the [Pi stub](REQ-CODE-MANAGER.md) unchanged.
 
 | Phase | Deliverable | Requirements |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 
 ## 1. Delivery order and responsibilities
 
-1. **1A.** Deliver the Rust Worker, D1 migrations, responsive UI, invitation-only accounts and audit. Store desired PIN changes and durable distribution work. Use simulated gate confirmations only in tests. In production show pending installation until a real manager reports it.
+1. **1A.** Deliver the Rust Worker, D1 migrations, responsive UI, Descope OIDC sign-in, invitation-only HOA membership and audit. Store desired PIN changes and durable distribution work. Use simulated gate confirmations only in tests. In production show pending installation until a real manager reports it.
 2. **1B.** Run the connected C++17 module in one Pi 5 Code Manager process with direct Wi-Fi Internet access and local MQTT. No firmware or split is required. Verify prompt pushes, missed-update recovery and end-to-end installation reporting on a private broker. This is a usable deployment for a connected gate.
 3. **1C.** Port the Code Manager to two Heltec ESP32-S3 + SX1262 boards. Split cloud access and local MQTT between the Internet bridge and gate board. Qualify LoRa transfer and local timekeeping at a gate without Internet. Retain the same website API, table layout and managed MQTT protocol. Sites with Internet can keep 1B.
 4. **Phase 2.** Keep all QR features in this phase. Prove issuer and validator interoperability with the shared fixture. Integrate the reader, shared actuator and keypad indication on an isolated bench. Enable visitor passes only for commissioned gates. Add the optional capabilities independently.
@@ -22,7 +22,7 @@ The management service owns HOA records and exposes HTTPS interfaces. Admission 
 
 ## 2. Accounts and permissions
 
-Bind a verified sign-in identity to active memberships granted by an HOA administrator. Support more than one household per site and more than one resident per household. Derive scope on the server for every read, write, download and export. Deny by default, including requests using another household's object IDs. Check individual ownership even within a household.
+Use Descope for passwordless email verification and administrator MFA. Bind a verified OIDC identity to active memberships granted by an HOA administrator. OpenGate checks the role and site scope in D1 on every request. Support more than one household per site and more than one resident per household. Derive scope on the server for every read, write, download and export. Deny by default, including requests using another household's object IDs. Check individual ownership even within a household.
 
 | Principal | Phase 1 | Phase 2 additions |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Bind a verified sign-in identity to active memberships granted by an HOA adminis
 | Visitor | No access | Access only the invited pass and enabled options. |
 | Area Code Manager | Obtain only its area's PIN blocks and report installed state. | Same boundary, including optional fallback blocks. |
 
-Use HTTPS, established identity/session libraries, administrator MFA, rate-limited sign-in and recovery, and secure, HttpOnly, SameSite session cookies with CSRF protection for writes. End sessions on logout or disablement. Require recent authentication for resident-code replacement or changes to privileges. Never accept a self-assigned role. Use the [1A account lifecycle](REQ-WEB-DEPLOYMENT-ACCOUNTS.md) for administrator bootstrap, invitation acceptance, account recovery and offboarding.
+Use HTTPS, established identity/session libraries, administrator MFA, rate-limited sign-in and recovery, and secure, HttpOnly, SameSite session cookies with CSRF protection for writes. End sessions on logout or disablement. Require recent MFA for resident-code replacement or changes to privileges. Never accept a self-assigned role. Use the [1A account lifecycle](REQ-WEB-DEPLOYMENT-ACCOUNTS.md) for administrator bootstrap, invitation acceptance, account recovery and offboarding.
 
 ## 3. Records and allocation
 
