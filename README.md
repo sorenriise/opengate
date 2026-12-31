@@ -15,9 +15,8 @@ HOA gate control system
 Milestones **M0 (contract and build foundation)**, **M1 (local broker and
 service/configuration foundation)**, **M2 (credential data plane on the Pi)**,
 **M3 (authorization and physical-node logic, simulated on the host)**, **M4
-(common ESP32 platform and provisioning)** and the software of **M5 (hardware
-integration)** of the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in
-place:
+(common ESP32 platform and provisioning)** and **M5 (hardware integration)** of
+the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
 
 * the build, the shared libraries and the shared test fixtures (M0);
 * the broker configuration with install instructions, and an isolated test
@@ -44,14 +43,18 @@ place:
 * the hardware drivers (M5): the keypad firmware scans the keys and switches the
   backlight, the actuator firmware plays the RF sequence on its transmit pin;
   see [Keypad and transmitter hardware](#keypad-and-transmitter-hardware).
-  **M5 is not finished:** keypad, transmit pin and Pi still have to pass the
-  [bench tests](docs/M5-BENCH-GUIDE.md).
+  The project owner reported on 2026-12-30 that the
+  [bench tests](docs/M5-BENCH-GUIDE.md) of keypad, transmitter and Pi have all
+  been run and work. The backlight's circuit is still to be changed and moved to
+  another pin.
 
-**Bench only. Do not connect this to a gate.** The actuator firmware now
-transmits when it receives an open command, but neither its signal nor the
-keypad wiring has been measured on hardware. The only credentials anywhere are
-two synthetic test codes that are printed in this repository; do not use the
-stub Code Manager with a real gate.
+Next is M6, the acceptance test of the whole system on the bench.
+
+**Bench only. Do not connect this to a gate.** The actuator firmware transmits
+when it receives an open command, M6 is not done, and no measured values of the
+signal are on record. The only credentials anywhere are two synthetic test codes
+that are printed in this repository; do not use the stub Code Manager with a
+real gate.
 
 ## Repository layout
 
@@ -444,8 +447,8 @@ incoming message, because libmosquitto does not expose it; `dup` is always
 false on the Pi. No v1 rule depends on it. libmosquitto also refuses a
 keepalive below 5 seconds, so smaller values are raised to 5.
 
-**Size.** The keypad firmware takes about 1,292 KB of flash, the actuator
-firmware 1,308 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
+**Size.** The keypad firmware takes about 1,294 KB of flash, the actuator
+firmware 1,310 KB, 66 % of a slot, and each up to 43 KB of static RAM. The flash table (`min_spiffs.csv`) gives the firmware two slots of 1,966 KB, so that
 an update can be written while the old firmware runs. The default table's slots
 of 1,310 KB would be nearly full, and an update over the network cannot change
 the table, so this is settled before the first board is flashed.
@@ -477,13 +480,14 @@ and reports tool versions and results as annotations on the run.
 | Broker by its `.local` name in the same emulator with a real network connection to Avahi and Mosquitto: lookup, a name that does not exist, the broker's machine changing its address | QEMU with a simulated Ethernet port in place of Wi-Fi; a one-time check, not part of the repository | Address found within 8 ms; a missing name reported after 7 s while the main loop never paused longer than 1.5 ms; connected again 0.5 s after the loss was noticed |
 | Installation of the broker and the services as documented, invalid configuration, refused login, killed services and broker, persistence, a client in a second network namespace that finds the broker by name before and after a change of the Pi's address | CI, Linux arm64 under systemd (`scripts/test-pi-install.sh`); also in a container with a reboot and a sudden stop | All checks pass |
 | ESP32 platform on a real ESP32-C3 Super Mini: the [M4 checklist](docs/M4-BENCH-CHECKLIST.md) | Reported by the project owner on 2026-12-23, without measured values | All work |
+| Keypad, transmitter and the services on a Raspberry Pi 5: the [M5 bench guide](docs/M5-BENCH-GUIDE.md) | Reported by the project owner on 2026-12-30, without measured values | All work; the backlight not yet with its final circuit and pin |
 | All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 487 of 487 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
 | Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.
 
-Not verified yet: everything in the [M5 bench guide](docs/M5-BENCH-GUIDE.md).
-That is the keypad and backlight wiring, scan and blink times on a real board,
-the level and timing of the transmit pin including start, reset and crash, the
-transmitter and its frequency, and the restart checks on a Raspberry Pi 5.
+Not on record yet: measured values from the bench, such as scan and blink times,
+the timing of the transmit pin and the transmitter's frequency; the backlight
+with its final circuit on GPIO 4; and the acceptance test of the whole system
+(M6).
