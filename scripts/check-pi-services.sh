@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check the broker and the three OpenGate services installed on the Raspberry
-# Pi (config/README.md, projects/mqtt-broker/README.md).
+# Pi (docs/INSTALL-PI5.md). install.sh runs it at its end.
 #
 # Usage:
 #   sudo scripts/check-pi-services.sh                 looks only, changes nothing
