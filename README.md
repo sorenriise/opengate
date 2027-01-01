@@ -2,6 +2,7 @@
 HOA gate control system
 
 - **[Install or update the Raspberry Pi 5](docs/INSTALL-PI5.md)** — one step: `./install.sh`
+- **[Install and run the website](docs/INSTALL-WEBSITE.md)** — what it needs from you, staging, production and recovery
 - [Architecture](docs/HOA_Gate_Architecture.md)
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md) — v1 hardware targets, work order, tests, and future Heltec migration
 - [Stub Logger and diagnostic topics](docs/REQ-ARCHIVE-NODE.md) — configurable MQTT subscriptions, JSON Lines and site tagging
@@ -10,6 +11,7 @@ HOA gate control system
 - [Bench checklist for the ESP32 platform](docs/M4-BENCH-CHECKLIST.md) — what to verify on a real ESP32-C3 Super Mini
 - [Wiring and bench tests for keypad, transmitter and Pi](docs/M5-BENCH-GUIDE.md) — pins, circuits and hardware checks
 - [Configuration parameters and defaults](docs/REQ-NODE-CONFIGURATION.md) — complete common, ESP32, Pi 5, per-node and broker settings; required installation values and fixed operating constants
+- [HOA credentials and website](docs/REQ-CREDENTIAL-MANAGEMENT.md) — the phases after v1: website, connected Code Manager, LoRa and visitor passes
 
 ## Status
 
@@ -51,6 +53,12 @@ the [implementation plan](docs/IMPLEMENTATION-PLAN.md) are in place:
 
 Next is M6, the acceptance test of the whole system on the bench.
 
+Separate from these milestones, [phase 1A of the website](docs/REQ-CREDENTIAL-MANAGEMENT.md)
+is written ([web](web/README.md)): administrators manage members and access
+codes, members see their own. It runs on a local computer and is tested there.
+It is not deployed, has not yet been tried with the real sign-in service, and is
+not connected to a gate.
+
 **Bench only. Do not connect this to a gate.** The actuator firmware transmits
 when it receives an open command, M6 is not done, and no measured values of the
 signal are on record. The only credentials anywhere are two synthetic test codes
@@ -76,6 +84,7 @@ projects/
 config/
   examples/                  sample configuration for each program (placeholders only)
   systemd/                   units for the Pi services and the broker drop-in
+web/                         the website: Rust for Cloudflare Workers, its own build and tests
 tests/
   unit/                      GoogleTest unit tests
   integration/               tests against an isolated Mosquitto broker
@@ -489,6 +498,8 @@ and reports tool versions and results as annotations on the run.
 | Keypad, transmitter and the services on a Raspberry Pi 5: the [M5 bench guide](docs/M5-BENCH-GUIDE.md) | Reported by the project owner on 2026-12-30, without measured values | All work; the backlight not yet with its final circuit and pin |
 | All CTest entries | CI, Linux arm64 as on the Pi 5: Ubuntu 24.04, GCC 13.3.0, Mosquitto 2.0.18 | 487 of 487 pass |
 | All CTest entries; on macOS without the espMqttClient host tests, which are Linux only | CI, Linux x86-64 with newer tools (GCC 15.2.0, Mosquitto 2.0.22), and macOS on Apple silicon | Run for every pull request; see its annotations |
+| Website: 50 Rust tests of its rules with SQLite; 8 tests of the built Worker with a local D1 database and a test sign-in service, in Chromium | Linux x86-64 and CI | Pass (2027-01-01) |
+| Website with Cloudflare and Descope themselves | Needs the owner's accounts; see [INSTALL-WEBSITE.md](docs/INSTALL-WEBSITE.md) §5 | Open |
 | Firmware: keypad and actuator compile, link and fit for the ESP32-C3, C++17 in effect for all 113 C++ files of each; no AsyncTCP, TLS, Matter or Bluetooth stack in the images; the platform's parts and one pin driver present | CI: PlatformIO Core 6.2.0 with the pinned platform and libraries above | Pass |
 
 The arm64 run is on a hosted Linux machine, not on a Raspberry Pi 5.

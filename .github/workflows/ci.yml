@@ -6,8 +6,11 @@
 #             Pi OS is based on) and Ubuntu 24.04, with crashes and restarts
 #   firmware  the ESP32-C3 PlatformIO projects: C++17 flags, shared sources and
 #             the contents of the linked images
-# No hardware, site credentials or deployed broker are involved; nothing is
-# uploaded to a device.
+#   web       the website in web/: Rust tests, the Worker in a browser with a local
+#             database and a test sign-in service, and the packages for staging and
+#             production without deploying them
+# No hardware, site credentials, deployed broker, or Cloudflare or Descope account
+# are involved; nothing is uploaded to a device or a server.
 name: CI
 
 on:
@@ -180,3 +183,64 @@ jobs:
           tail_lines="$(grep -v -E '^(Compiling|Archiving|Indexing) ' firmware.log | tail -n 25 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
           echo "::error title=Firmware build (matching lines)::${details:-none}"
           echo "::error title=Firmware build (last lines)::$tail_lines"
+
+  web:
+    name: Website
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Cache Rust packages and build results
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            web/target
+          key: web-${{ runner.os }}-${{ hashFiles('web/Cargo.lock', 'web/rust-toolchain.toml', 'web/package.json') }}
+      - name: Install the tools
+        run: |
+          # The version, its tools and the WebAssembly target are in rust-toolchain.toml.
+          rustup toolchain install
+          npm ci
+          npx playwright install --with-deps chromium
+          versions="$(rustc --version); node $(node --version); wrangler $(npx wrangler --version | tail -n 1); playwright $(npx playwright --version)"
+          echo "::notice title=Website tools::$versions"
+      - name: Check format and lints
+        run: |
+          cargo fmt --check 2>&1 | tee web.log
+          cargo clippy --locked --workspace --all-targets -- -D warnings 2>&1 | tee -a web.log
+          cargo clippy --locked --package opengate-web --target wasm32-unknown-unknown -- -D warnings 2>&1 | tee -a web.log
+      - name: Test the rules
+        run: cargo test --locked --workspace 2>&1 | tee -a web.log
+      - name: Test the website in a browser
+        run: node --test --test-reporter=spec tests/website.test.js 2>&1 | tee -a web.log
+      - name: Build the packages for staging and production
+        run: |
+          for environment in staging production; do
+            npx wrangler deploy --dry-run --env "$environment" --outdir "build/dry-run-$environment" 2>&1 | tee -a web.log
+          done
+      - name: Report result
+        if: always()
+        run: |
+          [ -f web.log ] || exit 0
+          rust="$(grep -E '^test result:' web.log | awk '{passed += $4; failed += $6} END {print passed + 0 " Rust tests passed, " failed + 0 " failed"}')"
+          browser="$(grep -oE '(pass|fail) [0-9]+$' web.log | paste -sd ' ' - || true)"
+          size="$(grep -E 'Total Upload' web.log | tail -n 1 || true)"
+          echo "::notice title=Website tests::$rust; browser tests: ${browser:-not run}; ${size:-no package}"
+      - name: Show failure details
+        if: failure()
+        run: |
+          [ -f web.log ] || exit 0
+          details="$(grep -E -A6 '^error|panicked at|^FAILED|✖|Error:|^Diff in' web.log | head -n 60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          last="$(tail -n 25 web.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+          echo "::error title=Website (matching lines)::${details:-none}"
+          echo "::error title=Website (last lines)::$last"
