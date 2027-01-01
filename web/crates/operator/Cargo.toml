@@ -1,0 +1,13 @@
+[package]
+name = "opengate-web-operator"
+description = "Creates sites, areas, keys and the first administrator of the OpenGate website"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+opengate-site.workspace = true
+base64 = "0.22"
+chrono-tz = { version = "0.10.4", default-features = false }
+getrandom = "0.4"

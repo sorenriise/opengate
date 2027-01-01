@@ -1,0 +1,25 @@
+{
+  "name": "opengate-web",
+  "private": true,
+  "description": "The OpenGate website: tools to build, test, run and deploy the Worker",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node tests/dev.js",
+    "operator": "cargo run --quiet --locked --package opengate-web-operator --",
+    "test": "cargo test --locked --workspace && node --test tests/website.test.js",
+    "build:worker": "cargo install --quiet --locked --root target/tools worker-build@0.10.0 && cd crates/worker && ../../target/tools/bin/worker-build --release --out-dir ../../build",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:production": "wrangler deploy --env production"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "wrangler": "4.177.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  }
+}

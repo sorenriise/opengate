@@ -10,7 +10,7 @@ Only this managed mode extends [Keycode Validator §3](REQ-KEYCODE-VALIDATOR.md)
 
 ## 1. Canonical per-area snapshot
 
-The Rust service projects active assignments into 50 fixed blocks, each containing 50 big-endian words. Use exactly the existing length, digit and metadata rules and zero unused words. Include an explicit 200-byte zero block when the last code is removed. A replacement should reuse the same slot. A removal remains reserved until confirmed. Assign an increasing positive integer `revision` per site and area, at most 9007199254740991. Start with revision 1 for an empty area. Administrative edits with no block changes need no new snapshot. Never reuse a revision for different content, including after restoring a backup.
+The Rust service projects active assignments into 50 fixed blocks, each containing 50 big-endian words. Use exactly the existing length, digit and metadata rules and zero unused words. Include an explicit 200-byte zero block when the last code is removed. A replacement should reuse the same slot. A removal remains reserved until confirmed. Assign an increasing positive integer `revision` per site and area, at most 9007199254740991. Start with revision 1 for an empty area. Every change sets it to the larger of the last revision plus one and the current time in UTC milliseconds, so that revisions keep increasing after an older backup is restored. 1A already does this. Administrative edits with no block changes need no new snapshot. Never reuse a revision for different content, including after restoring a backup.
 
 Build one immutable snapshot per published revision from a consistent database view. Atomically expose its index and blocks together. Coalesce superseded work only when the new snapshot includes every still-applicable change. On initial connection export all current 1A assignments, even if no new user action occurs.
 
@@ -83,3 +83,14 @@ Only a matching, live response to a probe issued in the current connection for t
 - Simulate startup in both orders, a change between subscribe and fetch, missed or repeated notifications, no push for 15 minutes, failed requests, offline edits, stale revisions, concurrent replacement, restart mid-write and recovery from a corrupt local block. Use injected time and a real isolated broker.
 - Drop one immediate block. Verify the next index elicits its repair without re-sending matching blocks. Repeat for a missed index, last-slot removal and a delayed older grant after revocation. Test the independent 30-minute report and 4096-byte packet limit.
 - Verify no incorrect confirmation after stale reports, a wrong device, wrong area, revoked device, network outage or partial application. Recovery after connectivity returns must converge without a new administrator edit. Record healthy-path commit-to-install latency separately from outage recovery.
+
+## 6. To settle before 1B
+
+These came up while building 1A. Each has a proposal and none is decided.
+
+| Question | Proposal |
+| --- | --- |
+| What `entry_meta` contains. It has 10 bits and there are 2500 slots. | The position within the block, 0 to 49. Together with the block index in the Validator's audit record it names the slot, and the website knows whose code was there at that time. |
+| Where records of entries at the gate are kept | In the gate's own log, as today. The website shows no entries. |
+| How a restored database is kept from the gates until revocations made after the backup are repeated ([INSTALL-WEBSITE.md](INSTALL-WEBSITE.md) §7) | A hold for each site that stops publishing. The operator's restore procedure sets it and an administrator lifts it after the review. Gates keep their last table in the meantime. |
+| When a change counts as failed at the gate | When a report for the desired revision or a newer one does not have the expected contents of its block. A later matching report clears it. 1A already reads the status this way from `gate_blocks`. |

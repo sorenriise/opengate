@@ -1,0 +1,126 @@
+# The Worker at Cloudflare. Without --env this is the local development setup;
+# `npm run deploy:staging` and `npm run deploy:production` use the other two.
+# See docs/INSTALL-WEBSITE.md.
+#
+# Secrets are never in this file. Each deployed environment needs four, set with
+# `npx wrangler secret put <name> --env <environment>`:
+#   OIDC_CLIENT_SECRET  from Descope
+#   SESSION_KEY, CREDENTIAL_KEYS, LOOKUP_KEYS  from `npm run operator -- keys`
+# For local development they are in .dev.vars, which `npm run dev` writes.
+
+name = "opengate-web-local"
+main = "build/index.js"
+compatibility_date = "2026-12-15"
+# The installed website has one address, not further ones at workers.dev.
+workers_dev = false
+preview_urls = false
+
+[build]
+command = "npm run --silent build:worker"
+watch_dir = ["crates", "Cargo.lock"]
+
+# Every request goes through the Worker, which checks the address and adds the
+# protective headers. Only public files are in this directory.
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "404-page"
+
+# Forgets expired sessions and moves codes to new keys.
+[triggers]
+crons = ["*/15 * * * *"]
+
+# The automatic request logs contain complete addresses, and the one of
+# /auth/callback contains a sign-in code. The Worker writes its own line instead.
+[observability]
+enabled = true
+[observability.logs]
+invocation_logs = false
+
+[vars]
+OIDC_ISSUER = "http://localhost:8788"
+OIDC_CLIENT_ID = "opengate-local"
+OIDC_REDIRECT_URI = "http://localhost:8787/auth/callback"
+OIDC_SCOPES = "openid email profile descope.custom_claims"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "opengate-local"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[[ratelimits]]
+name = "SIGN_IN_LIMIT"
+namespace_id = "1"
+simple = { limit = 1000, period = 60 }
+[[ratelimits]]
+name = "ACCOUNT_LIMIT"
+namespace_id = "2"
+simple = { limit = 1000, period = 60 }
+[[ratelimits]]
+name = "SENSITIVE_LIMIT"
+namespace_id = "3"
+simple = { limit = 1000, period = 60 }
+
+# --- Staging: a second Descope project or application, invented people only ---
+
+[env.staging]
+name = "opengate-web-staging"
+routes = [{ pattern = "staging.opengate.page", custom_domain = true }]
+
+[env.staging.vars]
+OIDC_ISSUER = "https://api.descope.com/REPLACE_WITH_STAGING_PROJECT_ID"
+OIDC_CLIENT_ID = "REPLACE_WITH_STAGING_CLIENT_ID"
+OIDC_REDIRECT_URI = "https://staging.opengate.page/auth/callback"
+OIDC_SCOPES = "openid email profile descope.custom_claims"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "opengate-staging"
+database_id = "REPLACE_WITH_STAGING_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.staging.ratelimits]]
+name = "SIGN_IN_LIMIT"
+namespace_id = "11"
+simple = { limit = 30, period = 60 }
+[[env.staging.ratelimits]]
+name = "ACCOUNT_LIMIT"
+namespace_id = "12"
+simple = { limit = 300, period = 60 }
+[[env.staging.ratelimits]]
+name = "SENSITIVE_LIMIT"
+namespace_id = "13"
+simple = { limit = 60, period = 60 }
+
+# --- Production ---
+
+[env.production]
+name = "opengate-web"
+routes = [{ pattern = "opengate.page", custom_domain = true }]
+
+[env.production.vars]
+OIDC_ISSUER = "https://api.descope.com/REPLACE_WITH_PROJECT_ID"
+OIDC_CLIENT_ID = "REPLACE_WITH_CLIENT_ID"
+OIDC_REDIRECT_URI = "https://opengate.page/auth/callback"
+OIDC_SCOPES = "openid email profile descope.custom_claims"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "opengate"
+database_id = "REPLACE_WITH_DATABASE_ID"
+migrations_dir = "migrations"
+
+[[env.production.ratelimits]]
+name = "SIGN_IN_LIMIT"
+namespace_id = "21"
+simple = { limit = 30, period = 60 }
+[[env.production.ratelimits]]
+name = "ACCOUNT_LIMIT"
+namespace_id = "22"
+simple = { limit = 300, period = 60 }
+[[env.production.ratelimits]]
+name = "SENSITIVE_LIMIT"
+namespace_id = "23"
+simple = { limit = 60, period = 60 }
